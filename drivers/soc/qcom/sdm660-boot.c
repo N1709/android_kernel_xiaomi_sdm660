@@ -173,7 +173,7 @@ static int __init sdm660_boot_ready(void)
 	}
 
 	sdm660_report_status();
-	schedule_delayed_work(&sdm660_repaint_work, msecs_to_jiffies(2000));
+	schedule_delayed_work(&sdm660_repaint_work, msecs_to_jiffies(5000));
 
 	pr_warn("sdm660: %s: kernel ready to run Android\n",
 		model ? model : "board");
