@@ -83,15 +83,17 @@ static u32 sdm660_binding_color(const char *compat)
 {
 	struct platform_device *pdev;
 	struct device_node *np;
-	u32 color = SDM660_COLOR_YELLOW;
+	u32 color;
 
 	np = of_find_compatible_node(NULL, NULL, compat);
 	if (!np)
-		return color;
+		return SDM660_COLOR_YELLOW;
 
+	color = SDM660_COLOR_RED;
 	pdev = of_find_device_by_node(np);
 	if (pdev) {
-		color = pdev->dev.driver ? SDM660_COLOR_GREEN : SDM660_COLOR_RED;
+		if (pdev->dev.driver)
+			color = SDM660_COLOR_GREEN;
 		put_device(&pdev->dev);
 	}
 	of_node_put(np);
@@ -106,9 +108,10 @@ static void sdm660_report_status(void)
 		"qcom,sdm660-rpmpd",
 		"qcom,gcc-sdm660",
 		"qcom,sdm630-sdhci",
+		"qcom,glink-rpm",
 	};
 	static const char * const names[] = {
-		"RPMCC", "RPMPD", "GCC", "SDHCI",
+		"RPMCC", "RPMPD", "GCC", "SDHCI", "GLINK",
 	};
 	char line[128];
 	u32 seg, y, h;
@@ -131,8 +134,8 @@ static void sdm660_report_status(void)
 		len += scnprintf(line + len, sizeof(line) - len, "%s%s=%s",
 				 i ? " " : "", names[i],
 				 color == SDM660_COLOR_GREEN ? "ok" :
-				 color == SDM660_COLOR_RED ? "no-driver" :
-				 "no-node");
+				 color == SDM660_COLOR_RED ? "unbound" :
+				 "absent");
 	}
 
 	pr_warn("sdm660: clocks: %s\n", line);
