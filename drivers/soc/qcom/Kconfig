@@ -1549,4 +1549,12 @@ config SDX_EXT_IPC
 source "drivers/soc/qcom/icnss2/Kconfig"
 
 source "drivers/soc/qcom/gnsssirf/Kconfig"
+config QCOM_SDM660_BOOT_MARKER
+	bool "SDM660 userspace-ready boot marker"
+	depends on ARCH_QCOM || COMPILE_TEST
+	help
+	  Print an easy to spot marker when the kernel has finished
+	  initialising and is ready to start Android userspace.  This is
+	  a bring-up aid for the SDM660 family (whyred, jason, platina,
+	  lavender, clover and friends).
 endmenu
