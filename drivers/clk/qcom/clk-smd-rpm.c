@@ -996,6 +996,91 @@ static const struct rpm_smd_clk_desc rpm_clk_monaco = {
 	.num_clks = ARRAY_SIZE(monaco_clks),
 };
 
+/* SDM660 */
+DEFINE_CLK_SMD_RPM_BRANCH(sdm660, cxo, cxo_a, QCOM_SMD_RPM_MISC_CLK, 0,
+			  19200000);
+DEFINE_CLK_SMD_RPM(sdm660, snoc_clk, snoc_a_clk, QCOM_SMD_RPM_BUS_CLK, 1);
+DEFINE_CLK_SMD_RPM(sdm660, cnoc_clk, cnoc_a_clk, QCOM_SMD_RPM_BUS_CLK, 2);
+DEFINE_CLK_SMD_RPM(sdm660, cnoc_periph_clk, cnoc_periph_a_clk,
+		   QCOM_SMD_RPM_BUS_CLK, 0);
+DEFINE_CLK_SMD_RPM(sdm660, bimc_clk, bimc_a_clk, QCOM_SMD_RPM_MEM_CLK, 0);
+DEFINE_CLK_SMD_RPM(sdm660, mmssnoc_axi_clk, mmssnoc_axi_a_clk,
+		   QCOM_SMD_RPM_MMXI_CLK, 0);
+DEFINE_CLK_SMD_RPM(sdm660, ipa_clk, ipa_a_clk, QCOM_SMD_RPM_IPA_CLK, 0);
+DEFINE_CLK_SMD_RPM(sdm660, ce1_clk, ce1_a_clk, QCOM_SMD_RPM_CE_CLK, 0);
+DEFINE_CLK_SMD_RPM(sdm660, aggre2_noc_clk, aggre2_noc_a_clk,
+		   QCOM_SMD_RPM_AGGR_CLK, 2);
+DEFINE_CLK_SMD_RPM_QDSS(sdm660, qdss_clk, qdss_a_clk, QCOM_SMD_RPM_MISC_CLK, 1);
+DEFINE_CLK_SMD_RPM_XO_BUFFER(sdm660, rf_clk1, rf_clk1_ao,
+					QCOM_SMD_RPM_CLK_BUF_A, 4);
+DEFINE_CLK_SMD_RPM_XO_BUFFER(sdm660, div_clk1, div_clk1_ao,
+					QCOM_SMD_RPM_CLK_BUF_A, 0xb);
+DEFINE_CLK_SMD_RPM_XO_BUFFER(sdm660, ln_bb_clk1, ln_bb_clk1_ao,
+					QCOM_SMD_RPM_CLK_BUF_A, 0x1);
+DEFINE_CLK_SMD_RPM_XO_BUFFER(sdm660, ln_bb_clk2, ln_bb_clk2_ao,
+					QCOM_SMD_RPM_CLK_BUF_A, 0x2);
+DEFINE_CLK_SMD_RPM_XO_BUFFER(sdm660, ln_bb_clk3, ln_bb_clk3_ao,
+					QCOM_SMD_RPM_CLK_BUF_A, 0x3);
+DEFINE_CLK_SMD_RPM_XO_BUFFER_PINCTRL(sdm660, rf_clk1_pin,
+					rf_clk1_ao_pin, QCOM_SMD_RPM_CLK_BUF_A, 4);
+DEFINE_CLK_SMD_RPM_XO_BUFFER_PINCTRL(sdm660, ln_bb_clk1_pin,
+					ln_bb_clk1_pin_ao, QCOM_SMD_RPM_CLK_BUF_A, 0x1);
+DEFINE_CLK_SMD_RPM_XO_BUFFER_PINCTRL(sdm660, ln_bb_clk2_pin,
+					ln_bb_clk2_pin_ao, QCOM_SMD_RPM_CLK_BUF_A, 0x2);
+DEFINE_CLK_SMD_RPM_XO_BUFFER_PINCTRL(sdm660, ln_bb_clk3_pin,
+					ln_bb_clk3_pin_ao, QCOM_SMD_RPM_CLK_BUF_A, 0x3);
+
+/*
+ * The SDM660 device trees carry the downstream RPM clock IDs, so index
+ * this table with the raw bindings numbers instead of the RPM_SMD_*
+ * macros that the other platforms use.
+ */
+static struct clk_hw *sdm660_clks[] = {
+	[0] = &sdm660_cxo.hw,	/* RPM_SMD_XO_CLK_SRC */
+	[1] = &sdm660_cxo_a.hw,	/* RPM_SMD_XO_A_CLK_SRC */
+	[4] = &sdm660_snoc_clk.hw,	/* RPM_SMD_SNOC_CLK */
+	[5] = &sdm660_snoc_a_clk.hw,	/* RPM_SMD_SNOC_A_CLK */
+	[6] = &sdm660_bimc_clk.hw,	/* RPM_SMD_BIMC_CLK */
+	[7] = &sdm660_bimc_a_clk.hw,	/* RPM_SMD_BIMC_A_CLK */
+	[8] = &sdm660_qdss_clk.hw,	/* RPM_SMD_QDSS_CLK */
+	[9] = &sdm660_qdss_a_clk.hw,	/* RPM_SMD_QDSS_A_CLK */
+	[10] = &sdm660_ipa_clk.hw,	/* RPM_SMD_IPA_CLK */
+	[11] = &sdm660_ipa_a_clk.hw,	/* RPM_SMD_IPA_A_CLK */
+	[26] = &sdm660_rf_clk1.hw,	/* RPM_SMD_RF_CLK1 */
+	[27] = &sdm660_rf_clk1_ao.hw,	/* RPM_SMD_RF_CLK1_A */
+	[34] = &sdm660_rf_clk1_pin.hw,	/* RPM_SMD_RF_CLK1_PIN */
+	[35] = &sdm660_rf_clk1_ao_pin.hw,	/* RPM_SMD_RF_CLK1_A_PIN */
+	[40] = &sdm660_cnoc_clk.hw,	/* RPM_SMD_CNOC_CLK */
+	[41] = &sdm660_cnoc_a_clk.hw,	/* RPM_SMD_CNOC_A_CLK */
+	[58] = &sdm660_div_clk1.hw,	/* RPM_SMD_DIV_CLK1 */
+	[59] = &sdm660_div_clk1_ao.hw,	/* RPM_SMD_DIV_A_CLK1 */
+	[76] = &sdm660_ce1_clk.hw,	/* RPM_SMD_CE1_CLK */
+	[77] = &sdm660_ce1_a_clk.hw,	/* RPM_SMD_CE1_A_CLK */
+	[92] = &sdm660_ln_bb_clk1.hw,	/* RPM_SMD_LN_BB_CLK1 */
+	[93] = &sdm660_ln_bb_clk1_ao.hw,	/* RPM_SMD_LN_BB_CLK1_A */
+	[94] = &sdm660_ln_bb_clk1_pin.hw,	/* RPM_SMD_LN_BB_CLK1_PIN */
+	[95] = &sdm660_ln_bb_clk1_pin_ao.hw,	/* RPM_SMD_LN_BB_CLK1_A_PIN */
+	[96] = &sdm660_ln_bb_clk2.hw,	/* RPM_SMD_LN_BB_CLK2 */
+	[97] = &sdm660_ln_bb_clk2_ao.hw,	/* RPM_SMD_LN_BB_CLK2_A */
+	[98] = &sdm660_ln_bb_clk2_pin.hw,	/* RPM_SMD_LN_BB_CLK2_PIN */
+	[99] = &sdm660_ln_bb_clk2_pin_ao.hw,	/* RPM_SMD_LN_BB_CLK2_A_PIN */
+	[100] = &sdm660_ln_bb_clk3.hw,	/* RPM_SMD_LN_BB_CLK3 */
+	[101] = &sdm660_ln_bb_clk3_ao.hw,	/* RPM_SMD_LN_BB_CLK3_A */
+	[102] = &sdm660_ln_bb_clk3_pin.hw,	/* RPM_SMD_LN_BB_CLK3_PIN */
+	[103] = &sdm660_ln_bb_clk3_pin_ao.hw,	/* RPM_SMD_LN_BB_CLK3_A_PIN */
+	[108] = &sdm660_aggre2_noc_clk.hw,	/* RPM_SMD_AGGR2_NOC_CLK */
+	[109] = &sdm660_aggre2_noc_a_clk.hw,	/* RPM_SMD_AGGR2_NOC_A_CLK */
+	[110] = &sdm660_cnoc_periph_clk.hw,	/* RPM_SMD_CNOC_PERIPH_CLK */
+	[111] = &sdm660_cnoc_periph_a_clk.hw,	/* RPM_SMD_CNOC_PERIPH_A_CLK */
+	[112] = &sdm660_mmssnoc_axi_clk.hw,	/* RPM_SMD_MMSSNOC_AXI_CLK */
+	[113] = &sdm660_mmssnoc_axi_a_clk.hw,	/* RPM_SMD_MMSSNOC_AXI_A_CLK */
+};
+
+static const struct rpm_smd_clk_desc rpm_clk_sdm660 = {
+	.clks = sdm660_clks,
+	.num_clks = ARRAY_SIZE(sdm660_clks),
+};
+
 static const struct of_device_id rpm_smd_clk_match_table[] = {
 	{ .compatible = "qcom,rpmcc-msm8916", .data = &rpm_clk_msm8916 },
 	{ .compatible = "qcom,rpmcc-msm8974", .data = &rpm_clk_msm8974 },
@@ -1005,6 +1090,7 @@ static const struct of_device_id rpm_smd_clk_match_table[] = {
 	{ .compatible = "qcom,rpmcc-holi", .data = &rpm_clk_holi},
 	{ .compatible = "qcom,rpmcc-sdxnightjar", .data = &rpm_clk_sdxnightjar},
 	{ .compatible = "qcom,rpmcc-monaco", .data = &rpm_clk_monaco },
+	{ .compatible = "qcom,rpmcc-sdm660", .data = &rpm_clk_sdm660 },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, rpm_smd_clk_match_table);
