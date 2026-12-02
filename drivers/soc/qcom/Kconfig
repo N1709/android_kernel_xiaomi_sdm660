@@ -689,6 +689,15 @@ config QCOM_SMD_RPM
 	  Say M here if you want to include support for the Qualcomm RPM as a
 	  module. This will build a module called "qcom-smd-rpm".
 
+config QCOM_RPM_PROC
+	tristate "Qualcomm RPM processor"
+	depends on ARCH_QCOM || COMPILE_TEST
+	help
+	  Say y here to support the Qualcomm Resource Power Manager (RPM)
+	  processor found on SoCs such as SDM660.  The driver creates the
+	  platform devices below the RPM node, including the GLINK edge used
+	  by the RPM clock and power domain controllers.
+
 config MSM_SPM
         bool "Driver support for SPM and AVS wrapper hardware"
         help
