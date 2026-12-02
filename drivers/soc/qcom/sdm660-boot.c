@@ -64,6 +64,14 @@ static void sdm660_report_status(void)
 	pr_warn("sdm660: clocks: %s\n", line);
 }
 
+static int __init sdm660_boot_early(void)
+{
+	pr_warn("sdm660: boot: \033[30;46m SDM660 \033[0m\n");
+
+	return 0;
+}
+device_initcall(sdm660_boot_early);
+
 static int __init sdm660_boot_ready(void)
 {
 	struct device_node *root;
