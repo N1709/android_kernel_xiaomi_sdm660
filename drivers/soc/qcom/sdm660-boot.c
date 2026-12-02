@@ -2,44 +2,101 @@
 /*
  * SDM660 family boot marker.
  *
- * The bring-up images have no usable framebuffer or storage yet, so the
- * only way to tell "the kernel died" from "Android failed to start" is a
- * single marker printed right before the kernel hands over to userspace.
+ * The bring-up images have no usable storage yet, so the screen is the only
+ * log.  A bar of color is faster to read than a wall of text, and the
+ * framebuffer console does not interpret ANSI colors, so paint the screen
+ * directly through the bootloader framebuffer.
  */
 
 #include <linux/init.h>
+#include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/printk.h>
 
-/*
- * Colors are faster to read than a wall of text: green means a driver
- * bound, red means the node exists but nothing took it, yellow means the
- * node is missing from the device tree altogether.
- */
-#define SDM660_BAR_OK	"\033[30;42m"
-#define SDM660_BAR_FAIL	"\033[30;41m"
-#define SDM660_BAR_MISS	"\033[30;43m"
+#define SDM660_COLOR_CYAN	0xff00ffff
+#define SDM660_COLOR_GREEN	0xff00c000
+#define SDM660_COLOR_RED	0xffe00000
+#define SDM660_COLOR_YELLOW	0xffffc000
 
-static const char *sdm660_binding_bar(const char *compat)
+struct sdm660_fb {
+	void __iomem *base;
+	u32 width;
+	u32 height;
+	u32 stride;
+	bool valid;
+};
+
+static struct sdm660_fb sdm660_fb;
+
+static void sdm660_fb_init(void)
+{
+	struct device_node *np;
+	struct resource res;
+
+	if (sdm660_fb.valid)
+		return;
+
+	np = of_find_compatible_node(NULL, NULL, "simple-framebuffer");
+	if (!np)
+		return;
+
+	if (of_address_to_resource(np, 0, &res) ||
+	    of_property_read_u32(np, "width", &sdm660_fb.width) ||
+	    of_property_read_u32(np, "height", &sdm660_fb.height) ||
+	    of_property_read_u32(np, "stride", &sdm660_fb.stride))
+		goto out;
+
+	sdm660_fb.base = ioremap_wc(res.start, resource_size(&res));
+	if (sdm660_fb.base)
+		sdm660_fb.valid = true;
+out:
+	of_node_put(np);
+}
+
+static void sdm660_fb_rect(u32 x, u32 y, u32 w, u32 h, u32 color)
+{
+	u32 i, j;
+
+	if (!sdm660_fb.valid)
+		return;
+
+	if (x >= sdm660_fb.width || y >= sdm660_fb.height)
+		return;
+	if (x + w > sdm660_fb.width)
+		w = sdm660_fb.width - x;
+	if (y + h > sdm660_fb.height)
+		h = sdm660_fb.height - y;
+
+	for (i = 0; i < h; i++) {
+		u32 *line = (u32 *)(sdm660_fb.base +
+				    (y + i) * sdm660_fb.stride);
+
+		for (j = 0; j < w; j++)
+			line[x + j] = color;
+	}
+}
+
+static u32 sdm660_binding_color(const char *compat)
 {
 	struct platform_device *pdev;
 	struct device_node *np;
-	const char *bar = SDM660_BAR_MISS;
+	u32 color = SDM660_COLOR_YELLOW;
 
 	np = of_find_compatible_node(NULL, NULL, compat);
 	if (!np)
-		return bar;
+		return color;
 
 	pdev = of_find_device_by_node(np);
 	if (pdev) {
-		bar = pdev->dev.driver ? SDM660_BAR_OK : SDM660_BAR_FAIL;
+		color = pdev->dev.driver ? SDM660_COLOR_GREEN : SDM660_COLOR_RED;
 		put_device(&pdev->dev);
 	}
 	of_node_put(np);
 
-	return bar;
+	return color;
 }
 
 static void sdm660_report_status(void)
@@ -53,20 +110,39 @@ static void sdm660_report_status(void)
 	static const char * const names[] = {
 		"RPMCC", "RPMPD", "GCC", "SDHCI",
 	};
-	char line[160];
+	char line[128];
+	u32 seg, y, h;
 	int i, len = 0;
 
-	for (i = 0; i < ARRAY_SIZE(compats); i++)
-		len += scnprintf(line + len, sizeof(line) - len,
-				 "%s %s \033[0m ",
-				 sdm660_binding_bar(compats[i]), names[i]);
+	sdm660_fb_init();
+	if (!sdm660_fb.valid) {
+		pr_warn("sdm660: no framebuffer for status bar\n");
+		return;
+	}
+
+	seg = sdm660_fb.width / ARRAY_SIZE(compats);
+	h = 200;
+	y = sdm660_fb.height - h;
+
+	for (i = 0; i < ARRAY_SIZE(compats); i++) {
+		u32 color = sdm660_binding_color(compats[i]);
+
+		sdm660_fb_rect(i * seg + 6, y, seg - 12, h, color);
+		len += scnprintf(line + len, sizeof(line) - len, "%s%s=%s",
+				 i ? " " : "", names[i],
+				 color == SDM660_COLOR_GREEN ? "ok" :
+				 color == SDM660_COLOR_RED ? "no-driver" :
+				 "no-node");
+	}
 
 	pr_warn("sdm660: clocks: %s\n", line);
 }
 
 static int __init sdm660_boot_early(void)
 {
-	pr_warn("sdm660: boot: \033[30;46m SDM660 \033[0m\n");
+	sdm660_fb_init();
+	sdm660_fb_rect(0, sdm660_fb.height - 48, sdm660_fb.width, 48,
+		       SDM660_COLOR_CYAN);
 
 	return 0;
 }
