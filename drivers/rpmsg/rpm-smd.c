@@ -1573,9 +1573,18 @@ static int qcom_smd_rpm_probe(struct rpmsg_device *rpdev)
 
 	p = of_find_compatible_node(NULL, NULL, "qcom,rpm-smd");
 	if (!p) {
-		pr_err("Unable to find rpm-smd\n");
-		probe_status = -ENODEV;
-		goto fail;
+		/*
+		 * GLINK platforms describe the RPM channel with the
+		 * rpm-requests node itself and have no separate qcom,rpm-smd
+		 * resource node.  Populate the rpmsg device children instead.
+		 */
+		p = of_node_get(rpdev->dev.of_node);
+		if (!p) {
+			pr_err("Unable to find rpm-smd\n");
+			probe_status = -ENODEV;
+			goto fail;
+		}
+		dev_info(&rpdev->dev, "using the GLINK RPM node\n");
 	}
 
 	key = "rpm-standalone";
@@ -1597,11 +1606,8 @@ static int qcom_smd_rpm_probe(struct rpmsg_device *rpdev)
 	pr_info("RPM-SMD running version %d\n", rpm_msg_fmt_ver);
 
 	irq = of_irq_get(p, 0);
-	if (!irq) {
-		pr_err("Unable to get rpm-smd interrupt number\n");
-		probe_status = -ENODEV;
-		goto fail;
-	}
+	if (irq < 0)
+		irq = 0;
 
 	rpm = devm_kzalloc(&rpdev->dev, sizeof(*rpm), GFP_KERNEL);
 	if (!rpm) {
