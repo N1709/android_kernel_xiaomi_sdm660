@@ -17,6 +17,8 @@
 #include <linux/printk.h>
 #include <linux/jiffies.h>
 #include <linux/workqueue.h>
+#include <linux/genhd.h>
+#include <linux/blkdev.h>
 
 #define SDM660_COLOR_CYAN	0xff00ffff
 #define SDM660_COLOR_GREEN	0xff00c000
@@ -32,6 +34,9 @@ struct sdm660_fb {
 };
 
 static struct sdm660_fb sdm660_fb;
+
+int sdm660_mmc_stage;
+int sdm660_mmc_err;
 
 static void sdm660_fb_init(void)
 {
@@ -103,21 +108,62 @@ static u32 sdm660_binding_color(const char *compat)
 	return color;
 }
 
+static u32 sdm660_node_color(const char *path)
+{
+	struct platform_device *pdev;
+	struct device_node *np;
+	u32 color = SDM660_COLOR_YELLOW;
+
+	np = of_find_node_by_path(path);
+	if (!np)
+		return color;
+
+	color = SDM660_COLOR_RED;
+	pdev = of_find_device_by_node(np);
+	if (pdev) {
+		if (pdev->dev.driver)
+			color = SDM660_COLOR_GREEN;
+		put_device(&pdev->dev);
+	}
+	of_node_put(np);
+
+	return color;
+}
+
+static u32 sdm660_block_color(void)
+{
+	struct device *dev;
+	u32 color = SDM660_COLOR_RED;
+
+	dev = class_find_device_by_name(&block_class, "mmcblk0");
+	if (!dev)
+		dev = class_find_device_by_name(&block_class, "mmcblk1");
+	if (dev) {
+		color = SDM660_COLOR_GREEN;
+		put_device(dev);
+	}
+
+	return color;
+}
+
 static void sdm660_report_status(void)
 {
 	static const char * const compats[] = {
 		"qcom,rpmcc-sdm660",
 		"qcom,sdm660-rpmpd",
 		"qcom,gcc-sdm660",
-		"qcom,sdm630-sdhci",
+		NULL,
+		NULL,
+		"qcom,rpm-pm660l-regulators",
+		"qcom,rpm-pm660-regulators",
 		"qcom,glink-rpm",
 		"qcom,rpm-proc",
-		"qcom,sdm660-apcs-hmss-global",
 	};
 	static const char * const names[] = {
-		"RPMCC", "RPMPD", "GCC", "SDHCI", "GLINK", "RPMPROC", "MBOX",
+		"RPMCC", "RPMPD", "GCC", "EMMC", "MMC0", "R660L", "R660",
+		"GLINK", "RPMPROC",
 	};
-	char line[128];
+	char line[192];
 	u32 seg, y, h;
 	int i, len = 0;
 
@@ -132,7 +178,14 @@ static void sdm660_report_status(void)
 	y = sdm660_fb.height - h;
 
 	for (i = 0; i < ARRAY_SIZE(compats); i++) {
-		u32 color = sdm660_binding_color(compats[i]);
+		u32 color;
+
+		if (i == 3)
+			color = sdm660_node_color("/soc@0/mmc@c0c4000");
+		else if (i == 4)
+			color = sdm660_block_color();
+		else
+			color = sdm660_binding_color(compats[i]);
 
 		sdm660_fb_rect(i * seg + 6, y, seg - 12, h, color);
 		len += scnprintf(line + len, sizeof(line) - len, "%s%s=%s",
@@ -142,14 +195,24 @@ static void sdm660_report_status(void)
 				 "absent");
 	}
 
-	pr_warn("sdm660: status: %s\n", line);
+	len += scnprintf(line + len, sizeof(line) - len, " mmc=%d,%d",
+			 sdm660_mmc_stage, sdm660_mmc_err);
+
+	pr_err("sdm660: status: %s\n", line);
 }
+
+static int sdm660_repaint_count;
+
+static void sdm660_status_repaint(struct work_struct *work);
+static DECLARE_DELAYED_WORK(sdm660_repaint_work, sdm660_status_repaint);
 
 static void sdm660_status_repaint(struct work_struct *work)
 {
 	sdm660_report_status();
+	if (++sdm660_repaint_count < 8)
+		schedule_delayed_work(&sdm660_repaint_work,
+				      msecs_to_jiffies(3000));
 }
-static DECLARE_DELAYED_WORK(sdm660_repaint_work, sdm660_status_repaint);
 
 static int __init sdm660_boot_early(void)
 {
@@ -173,7 +236,7 @@ static int __init sdm660_boot_ready(void)
 	}
 
 	sdm660_report_status();
-	schedule_delayed_work(&sdm660_repaint_work, msecs_to_jiffies(5000));
+	schedule_delayed_work(&sdm660_repaint_work, msecs_to_jiffies(3000));
 
 	pr_warn("sdm660: %s: kernel ready to run Android\n",
 		model ? model : "board");
