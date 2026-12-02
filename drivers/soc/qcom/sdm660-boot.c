@@ -15,6 +15,8 @@
 #include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/printk.h>
+#include <linux/jiffies.h>
+#include <linux/workqueue.h>
 
 #define SDM660_COLOR_CYAN	0xff00ffff
 #define SDM660_COLOR_GREEN	0xff00c000
@@ -109,9 +111,11 @@ static void sdm660_report_status(void)
 		"qcom,gcc-sdm660",
 		"qcom,sdm630-sdhci",
 		"qcom,glink-rpm",
+		"qcom,rpm-proc",
+		"qcom,sdm660-apcs-hmss-global",
 	};
 	static const char * const names[] = {
-		"RPMCC", "RPMPD", "GCC", "SDHCI", "GLINK",
+		"RPMCC", "RPMPD", "GCC", "SDHCI", "GLINK", "RPMPROC", "MBOX",
 	};
 	char line[128];
 	u32 seg, y, h;
@@ -138,8 +142,14 @@ static void sdm660_report_status(void)
 				 "absent");
 	}
 
-	pr_warn("sdm660: clocks: %s\n", line);
+	pr_warn("sdm660: status: %s\n", line);
 }
+
+static void sdm660_status_repaint(struct work_struct *work)
+{
+	sdm660_report_status();
+}
+static DECLARE_DELAYED_WORK(sdm660_repaint_work, sdm660_status_repaint);
 
 static int __init sdm660_boot_early(void)
 {
@@ -163,6 +173,7 @@ static int __init sdm660_boot_ready(void)
 	}
 
 	sdm660_report_status();
+	schedule_delayed_work(&sdm660_repaint_work, msecs_to_jiffies(2000));
 
 	pr_warn("sdm660: %s: kernel ready to run Android\n",
 		model ? model : "board");
