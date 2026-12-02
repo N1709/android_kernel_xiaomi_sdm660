@@ -4317,6 +4317,9 @@ static void sdhci_msm_set_caps(struct sdhci_msm_host *msm_host)
 #endif
 }
 
+extern int sdm660_mmc_stage;
+extern int sdm660_mmc_err;
+
 static int sdhci_msm_probe(struct platform_device *pdev)
 {
 	struct sdhci_host *host;
@@ -4334,9 +4337,15 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 	struct device_node *node = pdev->dev.of_node;
 	unsigned long flags;
 
+	sdm660_mmc_stage = 1;
+	sdm660_mmc_err = 0;
+
 	host = sdhci_pltfm_init(pdev, &sdhci_msm_pdata, sizeof(*msm_host));
-	if (IS_ERR(host))
+	if (IS_ERR(host)) {
+		sdm660_mmc_err = PTR_ERR(host);
 		return PTR_ERR(host);
+	}
+	sdm660_mmc_stage = 2;
 
 	host->sdma_boundary = 0;
 	pltfm_host = sdhci_priv(host);
@@ -4346,8 +4355,11 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 	msm_host->first_power_on = true;
 
 	ret = mmc_of_parse(host->mmc);
-	if (ret)
+	if (ret) {
+		sdm660_mmc_err = ret;
 		goto pltfm_free;
+	}
+	sdm660_mmc_stage = 3;
 
 	if (pdev->dev.of_node) {
 		ret = of_alias_get_id(pdev->dev.of_node, "sdhc");
@@ -4374,6 +4386,7 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 	msm_host->offset = var_info->offset;
 
 	msm_offset = msm_host->offset;
+	sdm660_mmc_stage = 4;
 
 	sdhci_get_of_property(pdev);
 
@@ -4382,8 +4395,10 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 	ret = sdhci_msm_populate_pdata(dev, msm_host);
 	if (ret) {
 		dev_err(&pdev->dev, "DT parsing error\n");
+		sdm660_mmc_err = ret;
 		goto pltfm_free;
 	}
+	sdm660_mmc_stage = 5;
 
 	msm_host->regs_restore.is_supported =
 		of_property_read_bool(dev->of_node,
@@ -4440,8 +4455,11 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 
 	ret = clk_bulk_prepare_enable(ARRAY_SIZE(msm_host->bulk_clks),
 				      msm_host->bulk_clks);
-	if (ret)
+	if (ret) {
+		sdm660_mmc_err = ret;
 		goto bus_clk_disable;
+	}
+	sdm660_mmc_stage = 6;
 	ret = qcom_clk_set_flags(msm_host->bulk_clks[0].clk,
 			CLKFLAG_NORETAIN_MEM);
 	if (ret)
@@ -4473,13 +4491,16 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 
 	if (!msm_host->skip_bus_bw_voting)
 		sdhci_msm_bus_voting(host, true);
+	sdm660_mmc_stage = 7;
 
 	/* Setup regulators */
 	ret = sdhci_msm_vreg_init(&pdev->dev, msm_host, true);
 	if (ret) {
 		dev_err(&pdev->dev, "Regulator setup failed (%d)\n", ret);
+		sdm660_mmc_err = ret;
 		goto bus_unregister;
 	}
+	sdm660_mmc_stage = 8;
 
 	if (!msm_host->mci_removed) {
 		core_memres = platform_get_resource(pdev, IORESOURCE_MEM, 1);
@@ -4587,8 +4608,10 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 					dev_name(&pdev->dev), host);
 	if (ret) {
 		dev_err(&pdev->dev, "Request IRQ failed (%d)\n", ret);
+		sdm660_mmc_err = ret;
 		goto vreg_deinit;
 	}
+	sdm660_mmc_stage = 9;
 
 	sdhci_msm_set_caps(msm_host);
 	msm_host->mmc->caps2 |= MMC_CAP2_MAX_DISCARD_SIZE;
@@ -4616,8 +4639,11 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 		ret = sdhci_msm_cqe_add_host(host, pdev);
 	else
 		ret = sdhci_add_host(host);
-	if (ret)
+	if (ret) {
+		sdm660_mmc_err = ret;
 		goto pm_runtime_disable;
+	}
+	sdm660_mmc_stage = 10;
 
 	msm_host->sdiowakeup_irq = platform_get_irq_byname(pdev,
 							  "sdiowakeup_irq");
@@ -4657,27 +4683,34 @@ static int sdhci_msm_probe(struct platform_device *pdev)
 
 	pm_runtime_mark_last_busy(&pdev->dev);
 	pm_runtime_put_autosuspend(&pdev->dev);
+	sdm660_mmc_stage = 11;
 
 	return 0;
 
 pm_runtime_disable:
+	sdm660_mmc_err = ret;
 	pm_runtime_disable(&pdev->dev);
 	pm_runtime_set_suspended(&pdev->dev);
 	pm_runtime_put_noidle(&pdev->dev);
 vreg_deinit:
+	sdm660_mmc_err = ret;
 	sdhci_msm_vreg_init(&pdev->dev, msm_host, false);
 bus_unregister:
+	sdm660_mmc_err = ret;
 	if (!msm_host->skip_bus_bw_voting) {
 		sdhci_msm_bus_get_and_set_vote(host, 0);
 		sdhci_msm_bus_unregister(&pdev->dev, msm_host);
 	}
 clk_disable:
+	sdm660_mmc_err = ret;
 	clk_bulk_disable_unprepare(ARRAY_SIZE(msm_host->bulk_clks),
 				   msm_host->bulk_clks);
 bus_clk_disable:
+	sdm660_mmc_err = ret;
 	if (!IS_ERR(msm_host->bus_clk))
 		clk_disable_unprepare(msm_host->bus_clk);
 pltfm_free:
+	sdm660_mmc_err = ret;
 	sdhci_pltfm_free(pdev);
 	return ret;
 }
