@@ -171,6 +171,38 @@ static const struct rpmpd_desc msm8998_desc = {
 	.max_state = RPM_SMD_LEVEL_BINNING,
 };
 
+/* sdm660 RPM Power domains */
+DEFINE_RPMPD_PAIR(sdm660, cx, cx_ao, RWCX, LEVEL, 0);
+DEFINE_RPMPD_VFL(sdm660, cx_vfl, RWCX, 0);
+
+DEFINE_RPMPD_PAIR(sdm660, mx, mx_ao, RWMX, LEVEL, 0);
+DEFINE_RPMPD_VFL(sdm660, mx_vfl, RWMX, 0);
+
+DEFINE_RPMPD_LEVEL(sdm660, ssc_cx, RWLC, 0);
+DEFINE_RPMPD_VFL(sdm660, ssc_cx_vfl, RWLC, 0);
+
+DEFINE_RPMPD_LEVEL(sdm660, ssc_mx, RWLM, 0);
+DEFINE_RPMPD_VFL(sdm660, ssc_mx_vfl, RWLM, 0);
+
+static struct rpmpd *sdm660_rpmpds[] = {
+	[SDM660_VDDCX] =		&sdm660_cx,
+	[SDM660_VDDCX_AO] =		&sdm660_cx_ao,
+	[SDM660_VDDCX_VFL] =		&sdm660_cx_vfl,
+	[SDM660_VDDMX] =		&sdm660_mx,
+	[SDM660_VDDMX_AO] =		&sdm660_mx_ao,
+	[SDM660_VDDMX_VFL] =		&sdm660_mx_vfl,
+	[SDM660_SSCCX] =		&sdm660_ssc_cx,
+	[SDM660_SSCCX_VFL] =		&sdm660_ssc_cx_vfl,
+	[SDM660_SSCMX] =		&sdm660_ssc_mx,
+	[SDM660_SSCMX_VFL] =		&sdm660_ssc_mx_vfl,
+};
+
+static const struct rpmpd_desc sdm660_desc = {
+	.rpmpds = sdm660_rpmpds,
+	.num_pds = ARRAY_SIZE(sdm660_rpmpds),
+	.max_state = RPM_SMD_LEVEL_TURBO,
+};
+
 /* qcs404 RPM Power domains */
 DEFINE_RPMPD_PAIR(qcs404, vddmx, vddmx_ao, RWMX, LEVEL, 0);
 DEFINE_RPMPD_VFL(qcs404, vddmx_vfl, RWMX, 0);
@@ -201,6 +233,7 @@ static const struct of_device_id rpmpd_match_table[] = {
 	{ .compatible = "qcom,msm8996-rpmpd", .data = &msm8996_desc },
 	{ .compatible = "qcom,msm8998-rpmpd", .data = &msm8998_desc },
 	{ .compatible = "qcom,qcs404-rpmpd", .data = &qcs404_desc },
+	{ .compatible = "qcom,sdm660-rpmpd", .data = &sdm660_desc },
 	{ }
 };
 
