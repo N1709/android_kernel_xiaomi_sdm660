@@ -3979,8 +3979,17 @@ static void sdhci_msm_qos_init(struct sdhci_msm_host *msm_host)
 
 	msm_host->sdhci_qos = qr;
 
-	/* find numbers of qos child node present */
-	qr->num_groups = of_get_available_child_count(np);
+	/*
+	 * Count only children that really describe a QoS group.  The MMC
+	 * node also carries the operating-points-v2 table, which has no
+	 * mask/vote properties and must not be treated as a group.
+	 */
+	qr->num_groups = 0;
+	for_each_available_child_of_node(np, group_node) {
+		if (of_find_property(group_node, "mask", NULL) &&
+		    of_find_property(group_node, "vote", NULL))
+			qr->num_groups++;
+	}
 	dev_dbg(&pdev->dev, "num-groups: %d\n", qr->num_groups);
 	if (!qr->num_groups) {
 		dev_err(&pdev->dev, "QoS groups undefined\n");
@@ -4001,6 +4010,9 @@ static void sdhci_msm_qos_init(struct sdhci_msm_host *msm_host)
 	 */
 	qr->qcg = qcg;
 	for_each_available_child_of_node(np, group_node) {
+		if (!of_find_property(group_node, "mask", NULL) ||
+		    !of_find_property(group_node, "vote", NULL))
+			continue;
 		err = of_property_read_u32(group_node, "mask", &mask);
 		if (err) {
 			dev_dbg(&pdev->dev, "Error reading group mask: %d\n",
