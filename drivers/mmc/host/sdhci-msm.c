@@ -2266,7 +2266,7 @@ static int sdhci_msm_setup_vreg(struct sdhci_msm_host *msm_host,
 	vreg_table[1] = curr_slot->vdd_io_data;
 
 	/* When eMMC absent disable regulator marked as always_on */
-	if (!enable && vreg_table[1]->is_always_on && !mmc->card)
+	if (!enable && vreg_table[1] && vreg_table[1]->is_always_on && !mmc->card)
 		vreg_table[1]->is_always_on = false;
 
 	if (!enable && !(mmc->caps & MMC_CAP_NONREMOVABLE)) {
