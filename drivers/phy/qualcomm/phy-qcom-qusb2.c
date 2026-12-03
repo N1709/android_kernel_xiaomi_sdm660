@@ -233,6 +233,9 @@ struct qusb2_phy_cfg {
 
 	/* true if PHY has PLL_CORE_INPUT_OVERRIDE register to reset PLL */
 	bool has_pll_override;
+
+	/* true if PHY default clk scheme is single-ended */
+	bool se_clk_scheme_default;
 };
 
 static const struct qusb2_phy_cfg msm8996_phy_cfg = {
@@ -241,6 +244,19 @@ static const struct qusb2_phy_cfg msm8996_phy_cfg = {
 	.regs		= msm8996_regs_layout,
 
 	.has_pll_test	= true,
+	.disable_ctrl	= (CLAMP_N_EN | FREEZIO_N | POWER_DOWN),
+	.mask_core_ready = PLL_LOCKED,
+	.autoresume_en	 = BIT(3),
+	.se_clk_scheme_default = true,
+};
+
+static const struct qusb2_phy_cfg sdm660_phy_cfg = {
+	.tbl		= msm8996_init_tbl,
+	.tbl_num	= ARRAY_SIZE(msm8996_init_tbl),
+	.regs		= msm8996_regs_layout,
+
+	.has_pll_test	= true,
+	.se_clk_scheme_default = false,
 	.disable_ctrl	= (CLAMP_N_EN | FREEZIO_N | POWER_DOWN),
 	.mask_core_ready = PLL_LOCKED,
 	.autoresume_en	 = BIT(3),
@@ -256,6 +272,7 @@ static const struct qusb2_phy_cfg msm8998_phy_cfg = {
 	.has_pll_override = true,
 	.autoresume_en   = BIT(0),
 	.update_tune1_with_efuse = true,
+	.se_clk_scheme_default = true,
 };
 
 static const struct qusb2_phy_cfg sdm845_phy_cfg = {
@@ -269,6 +286,7 @@ static const struct qusb2_phy_cfg sdm845_phy_cfg = {
 	.has_pll_override = true,
 	.autoresume_en	  = BIT(0),
 	.update_tune1_with_efuse = true,
+	.se_clk_scheme_default = true,
 };
 
 static const char * const qusb2_phy_vreg_names[] = {
@@ -663,8 +681,12 @@ static int qusb2_phy_init(struct phy *phy)
 	/* Required to get phy pll lock successfully */
 	usleep_range(150, 160);
 
-	/* Default is single-ended clock on msm8996 */
-	qphy->has_se_clk_scheme = true;
+	/*
+	 * Not all the SoCs have got a readable TCSR_PHY_CLK_SCHEME
+	 * register in the TCSR so, if there's none, use the default
+	 * value hardcoded in the configuration.
+	 */
+	qphy->has_se_clk_scheme = cfg->se_clk_scheme_default;
 	/*
 	 * read TCSR_PHY_CLK_SCHEME register to check if single-ended
 	 * clock scheme is selected. If yes, then disable differential
@@ -779,7 +801,7 @@ static const struct of_device_id qusb2_phy_of_match_table[] = {
 		.data		= &msm8998_phy_cfg,
 	}, {
 		.compatible	= "qcom,sdm660-qusb2-phy",
-		.data		= &msm8996_phy_cfg,
+		.data		= &sdm660_phy_cfg,
 	}, {
 		.compatible	= "qcom,sdm845-qusb2-phy",
 		.data		= &sdm845_phy_cfg,
