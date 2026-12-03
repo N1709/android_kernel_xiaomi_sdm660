@@ -181,7 +181,7 @@ static void sdm660_report_status(void)
 		u32 color;
 
 		if (i == 3)
-			color = sdm660_node_color("/soc@0/mmc@c0c4000");
+			color = sdm660_node_color("/soc/sdhci@c0c4000");
 		else if (i == 4)
 			color = sdm660_block_color();
 		else
