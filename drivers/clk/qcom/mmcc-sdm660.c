@@ -22,7 +22,6 @@
 #include "clk-rcg.h"
 #include "clk-branch.h"
 #include "reset.h"
-#include "gdsc.h"
 
 enum {
 	P_XO,
@@ -2556,84 +2555,6 @@ static struct clk_branch video_subcore0_clk = {
 	},
 };
 
-static struct gdsc venus_gdsc = {
-	.gdscr = 0x1024,
-	.cxcs = (unsigned int[]){ 0x1028, 0x1034, 0x1048 },
-	.cxc_count = 3,
-	.pd = {
-		.name = "venus",
-	},
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc venus_core0_gdsc = {
-	.gdscr = 0x1040,
-	.pd = {
-		.name = "venus_core0",
-	},
-	.parent = &venus_gdsc.pd,
-	.pwrsts = PWRSTS_OFF_ON,
-	.flags = HW_CTRL,
-};
-
-static struct gdsc mdss_gdsc = {
-	.gdscr = 0x2304,
-	.pd = {
-		.name = "mdss",
-	},
-	.cxcs = (unsigned int []){ 0x2040 },
-	.cxc_count = 1,
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc camss_top_gdsc = {
-	.gdscr = 0x34a0,
-	.pd = {
-		.name = "camss_top",
-	},
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc camss_vfe0_gdsc = {
-	.gdscr = 0x3664,
-	.pd = {
-		.name = "camss_vfe0",
-	},
-	.parent = &camss_top_gdsc.pd,
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc camss_vfe1_gdsc = {
-	.gdscr = 0x3674,
-	.pd = {
-		.name = "camss_vfe1_gdsc",
-	},
-	.parent = &camss_top_gdsc.pd,
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-static struct gdsc camss_cpp_gdsc = {
-	.gdscr = 0x36d4,
-	.pd = {
-		.name = "camss_cpp",
-	},
-	.parent = &camss_top_gdsc.pd,
-	.pwrsts = PWRSTS_OFF_ON,
-};
-
-/* This GDSC seems to hang the whole multimedia subsystem.
-static struct gdsc bimc_smmu_gdsc = {
-	.gdscr = 0xe020,
-	.gds_hw_ctrl = 0xe024,
-	.pd = {
-		.name = "bimc_smmu",
-	},
-	.pwrsts = PWRSTS_OFF_ON,
-	.parent = &bimc_smmu_gdsc.pd,
-	.flags = HW_CTRL,
-};
-*/
-
 static struct clk_regmap *mmcc_660_clocks[] = {
 	[AHB_CLK_SRC] = &ahb_clk_src.clkr,
 	[BYTE0_CLK_SRC] = &byte0_clk_src.clkr,
@@ -2772,16 +2693,6 @@ static struct clk_regmap *mmcc_660_clocks[] = {
 	[AXI_CLK_SRC] = &axi_clk_src.clkr,
 };
 
-static struct gdsc *mmcc_sdm660_gdscs[] = {
-	[VENUS_GDSC] = &venus_gdsc,
-	[VENUS_CORE0_GDSC] = &venus_core0_gdsc,
-	[MDSS_GDSC] = &mdss_gdsc,
-	[CAMSS_TOP_GDSC] = &camss_top_gdsc,
-	[CAMSS_VFE0_GDSC] = &camss_vfe0_gdsc,
-	[CAMSS_VFE1_GDSC] = &camss_vfe1_gdsc,
-	[CAMSS_CPP_GDSC] = &camss_cpp_gdsc,
-};
-
 static const struct qcom_reset_map mmcc_660_resets[] = {
 	[MDSS_BCR] = { 0x2300 },
 	[CAMSS_MICRO_BCR] = { 0x3490 },
@@ -2795,14 +2706,18 @@ static const struct regmap_config mmcc_660_regmap_config = {
 	.fast_io	= true,
 };
 
+/*
+ * Keep the MMCC GDSCs unregistered for now.  The generic gdsc_init()
+ * touches the MDSS GDSC/CX registers before the display power rail is
+ * up and hangs the boot before fbcon.  The fixed gdsc_mdss regulator
+ * keeps the block powered until the real GDSC sequencing is ported.
+ */
 static const struct qcom_cc_desc mmcc_660_desc = {
 	.config = &mmcc_660_regmap_config,
 	.clks = mmcc_660_clocks,
 	.num_clks = ARRAY_SIZE(mmcc_660_clocks),
 	.resets = mmcc_660_resets,
 	.num_resets = ARRAY_SIZE(mmcc_660_resets),
-	.gdscs = mmcc_sdm660_gdscs,
-	.num_gdscs = ARRAY_SIZE(mmcc_sdm660_gdscs),
 };
 
 static const struct of_device_id mmcc_660_match_table[] = {
