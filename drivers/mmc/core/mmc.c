@@ -26,6 +26,11 @@
 #include "sd_ops.h"
 #include "pwrseq.h"
 
+#ifdef CONFIG_QCOM_SDM660_BOOT_MARKER
+extern int sdm660_mmc_stage;
+extern int sdm660_mmc_err;
+#endif
+
 #define DEFAULT_CMD6_TIMEOUT_MS	500
 #define MIN_CACHE_EN_TIMEOUT_MS 1600
 
@@ -2694,6 +2699,10 @@ remove_card:
 err:
 	mmc_detach_bus(host);
 
+#ifdef CONFIG_QCOM_SDM660_BOOT_MARKER
+	sdm660_mmc_stage = 20;
+	sdm660_mmc_err = err;
+#endif
 	pr_err("%s: error %d whilst initialising MMC card\n",
 		mmc_hostname(host), err);
 
