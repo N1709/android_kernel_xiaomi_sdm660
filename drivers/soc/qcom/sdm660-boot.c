@@ -10,6 +10,7 @@
 
 #include <linux/init.h>
 #include <linux/io.h>
+#include <linux/sdm660_fb.h>
 #include <linux/kernel.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
@@ -108,28 +109,6 @@ static u32 sdm660_binding_color(const char *compat)
 	return color;
 }
 
-static u32 sdm660_node_color(const char *path)
-{
-	struct platform_device *pdev;
-	struct device_node *np;
-	u32 color = SDM660_COLOR_YELLOW;
-
-	np = of_find_node_by_path(path);
-	if (!np)
-		return color;
-
-	color = SDM660_COLOR_RED;
-	pdev = of_find_device_by_node(np);
-	if (pdev) {
-		if (pdev->dev.driver)
-			color = SDM660_COLOR_GREEN;
-		put_device(&pdev->dev);
-	}
-	of_node_put(np);
-
-	return color;
-}
-
 static u32 sdm660_block_color(void)
 {
 	struct device *dev;
@@ -181,7 +160,7 @@ static void sdm660_report_status(void)
 		u32 color;
 
 		if (i == 3)
-			color = sdm660_node_color("/soc/sdhci@c0c4000");
+			color = sdm660_binding_color("qcom,sdm630-sdhci");
 		else if (i == 4)
 			color = sdm660_block_color();
 		else
@@ -214,6 +193,24 @@ static void sdm660_status_repaint(struct work_struct *work)
 				      msecs_to_jiffies(3000));
 }
 
+static int sdm660_mmc_diag_count;
+
+static void sdm660_mmc_diag(struct work_struct *work);
+static DECLARE_DELAYED_WORK(sdm660_mmc_diag_work, sdm660_mmc_diag);
+
+static void sdm660_mmc_diag(struct work_struct *work)
+{
+	sdm660_fb_rect(0, 116, 8, 44, SDM660_COLOR_GREEN);
+	sdm660_fb_hex_at(12, 120, (u32)sdm660_mmc_stage);
+	sdm660_fb_rect(0, 166, 8, 44, SDM660_COLOR_RED);
+	sdm660_fb_hex_at(12, 170, (u32)sdm660_mmc_err);
+	pr_err("sdm660: mmc diag stage=%d err=%d\n",
+	       sdm660_mmc_stage, sdm660_mmc_err);
+	if (++sdm660_mmc_diag_count < 20)
+		schedule_delayed_work(&sdm660_mmc_diag_work,
+				      msecs_to_jiffies(3000));
+}
+
 static int __init sdm660_boot_early(void)
 {
 	sdm660_fb_init();
@@ -237,6 +234,7 @@ static int __init sdm660_boot_ready(void)
 
 	sdm660_report_status();
 	schedule_delayed_work(&sdm660_repaint_work, msecs_to_jiffies(3000));
+	schedule_delayed_work(&sdm660_mmc_diag_work, msecs_to_jiffies(4000));
 
 	pr_warn("sdm660: %s: kernel ready to run Android\n",
 		model ? model : "board");

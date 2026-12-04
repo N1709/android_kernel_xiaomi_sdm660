@@ -25,6 +25,7 @@
 #include <linux/delay.h>
 #include <linux/ioport.h>
 #include <linux/init.h>
+#include <linux/sdm660_fb.h>
 #include <linux/initrd.h>
 #include <linux/memblock.h>
 #include <linux/acpi.h>
@@ -924,11 +925,16 @@ static inline void do_trace_initcall_finish(initcall_t fn, int ret)
 }
 #endif /* !TRACEPOINTS_ENABLED */
 
+static unsigned long sdm660_last_initcall;
+
 int __init_or_module do_one_initcall(initcall_t fn)
 {
 	int count = preempt_count();
 	char msgbuf[64];
 	int ret;
+
+	sdm660_last_initcall = (unsigned long)fn - (unsigned long)_text;
+	sdm660_fb_hex(sdm660_last_initcall);
 
 	if (initcall_blacklisted(fn))
 		return -EPERM;
@@ -1108,6 +1114,8 @@ static int __ref kernel_init(void *unused)
 	int ret;
 
 	kernel_init_freeable();
+	sdm660_fb_stage(2, 0x00ff00);
+	sdm660_fb_hex(sdm660_last_initcall);
 	/* need to finish all async __init code before freeing the memory */
 	async_synchronize_full();
 	kprobe_free_init_mem();
@@ -1170,6 +1178,9 @@ static noinline void __init kernel_init_freeable(void)
 
 	/* Now the scheduler is fully set up and can do blocking allocations */
 	gfp_allowed_mask = __GFP_BITS_MASK;
+
+	/* Paint the continuous splash before the first initcall runs. */
+	sdm660_fb_stage(1, 0x0000ff);
 
 	/*
 	 * init can allocate pages on any node
