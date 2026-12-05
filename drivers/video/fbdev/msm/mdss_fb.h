@@ -188,6 +188,7 @@ struct msm_mdp_interface {
 	int (*fb_mem_alloc_fnc)(struct msm_fb_data_type *mfd);
 	int (*fb_mem_get_iommu_domain)(void);
 	int (*init_fnc)(struct msm_fb_data_type *mfd);
+	int (*init_sysfs_fnc)(struct msm_fb_data_type *mfd);
 	int (*on_fnc)(struct msm_fb_data_type *mfd);
 	int (*off_fnc)(struct msm_fb_data_type *mfd);
 	/* called to release resources associated to the process */
@@ -246,6 +247,7 @@ struct msm_mdp_interface {
 struct mdss_fb_file_info {
 	struct file *file;
 	struct list_head list;
+	bool pm_get;
 };
 
 struct msm_fb_backup_type {

@@ -6422,9 +6422,103 @@ static void mdss_mdp_signal_retire_fence(struct msm_fb_data_type *mfd,
 	pr_debug("Signaled (%d) pending retire fence\n", retire_cnt);
 }
 
-int mdss_mdp_overlay_init(struct msm_fb_data_type *mfd)
+int mdss_mdp_overlay_init_sysfs(struct msm_fb_data_type *mfd)
 {
 	struct device *dev = mfd->fbi->dev;
+	struct mdss_overlay_private *mdp5_data = mfd_to_mdp5_data(mfd);
+	int rc;
+
+	if (!dev) {
+		pr_err("fb%d: no fb device for overlay sysfs\n", mfd->index);
+		return -ENODEV;
+	}
+
+	rc = sysfs_create_group(&dev->kobj, &mdp_overlay_sysfs_group);
+	if (rc) {
+		pr_err("vsync sysfs group creation failed, ret=%d\n", rc);
+		return rc;
+	}
+
+	mdp5_data->vsync_event_sd = sysfs_get_dirent(dev->kobj.sd,
+						     "vsync_event");
+	if (!mdp5_data->vsync_event_sd) {
+		pr_err("vsync_event sysfs lookup failed\n");
+		rc = -ENODEV;
+		goto err_remove_group;
+	}
+
+	mdp5_data->lineptr_event_sd = sysfs_get_dirent(dev->kobj.sd,
+						     "lineptr_event");
+	if (!mdp5_data->lineptr_event_sd) {
+		pr_err("lineptr_event sysfs lookup failed\n");
+		rc = -ENODEV;
+		goto err_remove_group;
+	}
+
+	mdp5_data->hist_event_sd = sysfs_get_dirent(dev->kobj.sd,
+						    "hist_event");
+	if (!mdp5_data->hist_event_sd) {
+		pr_err("hist_event sysfs lookup failed\n");
+		rc = -ENODEV;
+		goto err_remove_group;
+	}
+
+	mdp5_data->bl_event_sd = sysfs_get_dirent(dev->kobj.sd,
+							 "bl_event");
+	if (!mdp5_data->bl_event_sd) {
+		pr_err("bl_event sysfs lookup failed\n");
+		rc = -ENODEV;
+		goto err_remove_group;
+	}
+
+	mdp5_data->ad_event_sd = sysfs_get_dirent(dev->kobj.sd,
+							 "ad_event");
+	if (!mdp5_data->ad_event_sd) {
+		pr_err("ad_event sysfs lookup failed\n");
+		rc = -ENODEV;
+		goto err_remove_group;
+	}
+
+	mdp5_data->ad_bl_event_sd = sysfs_get_dirent(dev->kobj.sd,
+							 "ad_bl_event");
+	if (!mdp5_data->ad_bl_event_sd) {
+		pr_err("ad_bl_event sysfs lookup failed\n");
+		rc = -ENODEV;
+		goto err_remove_group;
+	}
+
+	rc = sysfs_create_link_nowarn(&dev->kobj,
+			&mdp5_data->mdata->pdev->dev.kobj, "mdp");
+	if (rc)
+		pr_warn("problem creating link to mdp sysfs\n");
+
+	rc = sysfs_create_link_nowarn(&dev->kobj,
+			&mfd->pdev->dev.kobj, "mdss_fb");
+	if (rc)
+		pr_warn("problem creating link to mdss_fb sysfs\n");
+
+	if (mfd->panel_info->type == MIPI_VIDEO_PANEL ||
+	    mfd->panel_info->type == DTV_PANEL) {
+		rc = sysfs_create_group(&dev->kobj,
+			&dynamic_fps_fs_attrs_group);
+		if (rc) {
+			pr_err("Error dfps sysfs creation ret=%d\n", rc);
+			goto err_remove_group;
+		}
+	}
+
+	kobject_uevent(&dev->kobj, KOBJ_ADD);
+	pr_debug("vsync kobject_uevent(KOBJ_ADD)\n");
+
+	return 0;
+
+err_remove_group:
+	sysfs_remove_group(&dev->kobj, &mdp_overlay_sysfs_group);
+	return rc;
+}
+
+int mdss_mdp_overlay_init(struct msm_fb_data_type *mfd)
+{
 	struct msm_mdp_interface *mdp5_interface = &mfd->mdp;
 	struct mdss_overlay_private *mdp5_data = NULL;
 	struct irq_info *mdss_irq;
@@ -6459,6 +6553,7 @@ int mdss_mdp_overlay_init(struct msm_fb_data_type *mfd)
 	mdp5_interface->mode_switch_post = mdss_mode_switch_post;
 	mdp5_interface->pre_commit_fnc = mdss_mdp_overlay_precommit;
 	mdp5_interface->splash_init_fnc = mdss_mdp_splash_init;
+	mdp5_interface->init_sysfs_fnc = mdss_mdp_overlay_init_sysfs;
 	mdp5_interface->configure_panel = mdss_mdp_update_panel_info;
 	mdp5_interface->input_event_handler = mdss_mdp_input_event_handler;
 	mdp5_interface->signal_retire_fence = mdss_mdp_signal_retire_fence;
@@ -6526,80 +6621,12 @@ int mdss_mdp_overlay_init(struct msm_fb_data_type *mfd)
 
 	mfd->panel_orientation = mfd->panel_info->panel_orientation;
 
-	rc = sysfs_create_group(&dev->kobj, &mdp_overlay_sysfs_group);
-	if (rc) {
-		pr_err("vsync sysfs group creation failed, ret=%d\n", rc);
-		goto init_fail;
-	}
-
-	mdp5_data->vsync_event_sd = sysfs_get_dirent(dev->kobj.sd,
-						     "vsync_event");
-	if (!mdp5_data->vsync_event_sd) {
-		pr_err("vsync_event sysfs lookup failed\n");
-		rc = -ENODEV;
-		goto init_fail;
-	}
-
-	mdp5_data->lineptr_event_sd = sysfs_get_dirent(dev->kobj.sd,
-						     "lineptr_event");
-	if (!mdp5_data->lineptr_event_sd) {
-		pr_err("lineptr_event sysfs lookup failed\n");
-		rc = -ENODEV;
-		goto init_fail;
-	}
-
-	mdp5_data->hist_event_sd = sysfs_get_dirent(dev->kobj.sd,
-						    "hist_event");
-	if (!mdp5_data->hist_event_sd) {
-		pr_err("hist_event sysfs lookup failed\n");
-		rc = -ENODEV;
-		goto init_fail;
-	}
-
-	mdp5_data->bl_event_sd = sysfs_get_dirent(dev->kobj.sd,
-							 "bl_event");
-	if (!mdp5_data->bl_event_sd) {
-		pr_err("bl_event sysfs lookup failed\n");
-		rc = -ENODEV;
-		goto init_fail;
-	}
-
-	mdp5_data->ad_event_sd = sysfs_get_dirent(dev->kobj.sd,
-							 "ad_event");
-	if (!mdp5_data->ad_event_sd) {
-		pr_err("ad_event sysfs lookup failed\n");
-		rc = -ENODEV;
-		goto init_fail;
-	}
-
-	mdp5_data->ad_bl_event_sd = sysfs_get_dirent(dev->kobj.sd,
-							 "ad_bl_event");
-	if (!mdp5_data->ad_bl_event_sd) {
-		pr_err("ad_bl_event sysfs lookup failed\n");
-		rc = -ENODEV;
-		goto init_fail;
-	}
-
-	rc = sysfs_create_link_nowarn(&dev->kobj,
-			&mdp5_data->mdata->pdev->dev.kobj, "mdp");
-	if (rc)
-		pr_warn("problem creating link to mdp sysfs\n");
-
-	rc = sysfs_create_link_nowarn(&dev->kobj,
-			&mfd->pdev->dev.kobj, "mdss_fb");
-	if (rc)
-		pr_warn("problem creating link to mdss_fb sysfs\n");
-
-	if (mfd->panel_info->type == MIPI_VIDEO_PANEL ||
-	    mfd->panel_info->type == DTV_PANEL) {
-		rc = sysfs_create_group(&dev->kobj,
-			&dynamic_fps_fs_attrs_group);
-		if (rc) {
-			pr_err("Error dfps sysfs creation ret=%d\n", rc);
-			goto init_fail;
-		}
-	}
-
+	/*
+	 * The fb class device is created by register_framebuffer, which runs
+	 * after this function so that fbcon can take the framebuffer over
+	 * with the overlay callbacks already installed.  The sysfs part is
+	 * therefore deferred to init_sysfs_fnc.
+	 */
 	rc = __vsync_retire_setup(mfd);
 	if (IS_ERR_VALUE((unsigned long)rc)) {
 		pr_err("unable to create vsync timeline\n");
@@ -6610,9 +6637,6 @@ int mdss_mdp_overlay_init(struct msm_fb_data_type *mfd)
 
 	pm_runtime_set_suspended(&mfd->pdev->dev);
 	pm_runtime_enable(&mfd->pdev->dev);
-
-	kobject_uevent(&dev->kobj, KOBJ_ADD);
-	pr_debug("vsync kobject_uevent(KOBJ_ADD)\n");
 
 	mdss_irq = mdss_intr_line();
 

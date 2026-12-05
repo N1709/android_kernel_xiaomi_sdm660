@@ -1436,13 +1436,15 @@ static int mdss_fb_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, mfd);
 
-	rc = mdss_fb_register(mfd);
-	if (rc)
-		return rc;
-
-	mdss_fb_create_sysfs(mfd);
-	mdss_fb_send_panel_event(mfd, MDSS_EVENT_FB_REGISTERED, fbi);
-
+	/*
+	 * fbcon takes over a new framebuffer from inside
+	 * register_framebuffer() and opens it before this probe returns.
+	 * Initialize the MDP overlay callbacks first so that the early open
+	 * can bring the panel up.  Runtime PM is enabled afterwards: the fb
+	 * class device does not exist until register_framebuffer() creates
+	 * it, so mdss_fb_open() tolerates the early open without taking a
+	 * runtime PM reference.
+	 */
 	if (mfd->mdp.init_fnc) {
 		rc = mfd->mdp.init_fnc(mfd);
 		if (rc) {
@@ -1451,6 +1453,18 @@ static int mdss_fb_probe(struct platform_device *pdev)
 		}
 	}
 	mdss_fb_init_fps_info(mfd);
+
+	rc = mdss_fb_register(mfd);
+	if (rc)
+		return rc;
+
+	mdss_fb_create_sysfs(mfd);
+	if (mfd->mdp.init_sysfs_fnc) {
+		rc = mfd->mdp.init_sysfs_fnc(mfd);
+		if (rc)
+			pr_err("init_sysfs_fnc failed, ret=%d\n", rc);
+	}
+	mdss_fb_send_panel_event(mfd, MDSS_EVENT_FB_REGISTERED, fbi);
 
 	rc = pm_runtime_set_active(mfd->fbi->dev);
 	if (rc < 0)
@@ -2976,13 +2990,25 @@ static int mdss_fb_open(struct fb_info *info, int user)
 		return -ENOMEM;
 
 	file_info->file = NULL;
+	file_info->pm_get = false;
 	list_add(&file_info->list, &mfd->file_list);
 
-	result = pm_runtime_get_sync(info->dev);
-
-	if (result < 0) {
-		pr_err("pm_runtime: fail to wake up\n");
-		goto pm_error;
+	if (pm_runtime_enabled(info->dev)) {
+		result = pm_runtime_get_sync(info->dev);
+		if (result < 0) {
+			pr_err("pm_runtime: fail to wake up\n");
+			goto pm_error;
+		}
+		file_info->pm_get = true;
+	} else {
+		/*
+		 * fbcon opens the framebuffer from inside
+		 * register_framebuffer(), before runtime PM is enabled for the
+		 * fb class device.  The MDP platform device is already up, so
+		 * continue this open without a runtime PM reference.
+		 */
+		pr_info_once("fb%d opened before runtime PM is enabled\n",
+				mfd->index);
 	}
 
 	if (!mfd->ref_cnt) {
@@ -3001,7 +3027,8 @@ static int mdss_fb_open(struct fb_info *info, int user)
 	return 0;
 
 blank_error:
-	pm_runtime_put(info->dev);
+	if (file_info->pm_get)
+		pm_runtime_put(info->dev);
 pm_error:
 	list_del(&file_info->list);
 	kfree(file_info);
@@ -3046,10 +3073,11 @@ static int mdss_fb_release_all(struct fb_info *info, bool release_all)
 
 		pr_debug("found file node mfd->ref=%d\n", mfd->ref_cnt);
 		list_del(&file_info->list);
-		kfree(file_info);
 
 		mfd->ref_cnt--;
-		pm_runtime_put(info->dev);
+		if (file_info->pm_get)
+			pm_runtime_put(info->dev);
+		kfree(file_info);
 
 		node_found = true;
 
