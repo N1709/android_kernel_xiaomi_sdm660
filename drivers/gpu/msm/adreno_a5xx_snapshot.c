@@ -849,7 +849,8 @@ static size_t a5xx_snapshot_cp_merciu(struct kgsl_device *device, u8 *buf,
 	int i, size;
 
 	if (adreno_is_a505_or_a506(adreno_dev) || adreno_is_a508(adreno_dev) ||
-		adreno_is_a540(adreno_dev) || adreno_is_a512(adreno_dev))
+		adreno_is_a540(adreno_dev) || adreno_is_a512(adreno_dev) ||
+		adreno_is_a509(adreno_dev))
 		size = 1024;
 	else if (adreno_is_a510(adreno_dev))
 		size = 32;

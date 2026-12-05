@@ -2457,7 +2457,8 @@ int kgsl_iommu_probe(struct kgsl_device *device)
 	iommu->pdev = pdev;
 	iommu->num_clks = 0;
 
-	iommu->clks = devm_kcalloc(&pdev->dev, ARRAY_SIZE(kgsl_iommu_clocks),
+	iommu->clks = devm_kcalloc(&device->pdev->dev,
+				ARRAY_SIZE(kgsl_iommu_clocks),
 				sizeof(struct clk **), GFP_KERNEL);
 	if (!iommu->clks) {
 		platform_device_put(pdev);
@@ -2476,8 +2477,6 @@ int kgsl_iommu_probe(struct kgsl_device *device)
 		 * platform device
 		 */
 		c = devm_clk_get(&device->pdev->dev, kgsl_iommu_clocks[i]);
-		if (IS_ERR(c))
-			c = devm_clk_get(&pdev->dev, kgsl_iommu_clocks[i]);
 
 		/*
 		 * The list of clock names may diverge over the years so don't
@@ -2490,8 +2489,13 @@ int kgsl_iommu_probe(struct kgsl_device *device)
 		iommu->clks[iommu->num_clks++] = c;
 	}
 
-	/* Get the CX regulator if it is available */
-	iommu->cx_gdsc = devm_regulator_get(&pdev->dev, "vddcx");
+	/*
+	 * Get the CX regulator if it is available.  Keep all devres allocations
+	 * on the GPU device: attaching them to the SMMU platform device makes
+	 * the driver core refuse to probe arm-smmu on the same node
+	 * ("Resources present before probing") and KGSL then defers forever.
+	 */
+	iommu->cx_gdsc = devm_regulator_get(&device->pdev->dev, "vddcx");
 
 	set_bit(KGSL_MMU_PAGED, &mmu->features);
 

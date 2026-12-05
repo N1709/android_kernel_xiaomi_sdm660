@@ -210,6 +210,17 @@ done:
 
 	pwr->icc_path = of_icc_get(&pdev->dev, "gpu_icc_path");
 	if (IS_ERR(pwr->icc_path) && !gmu_core_scales_bandwidth(device)) {
+		/*
+		 * Some bring-up targets have no interconnect provider yet.
+		 * The GPU can still run, just without explicit bus votes.
+		 */
+		if (PTR_ERR(pwr->icc_path) == -ENODEV) {
+			dev_warn(device->dev,
+				"No GPU interconnect path; skipping bus votes\n");
+			pwr->icc_path = NULL;
+			return 0;
+		}
+
 		WARN(1, "The CPU has no way to set the GPU bus levels\n");
 
 		kfree(pwr->ddr_table);
