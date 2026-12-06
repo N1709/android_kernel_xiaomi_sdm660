@@ -1368,7 +1368,8 @@ static int __init msm_minidump_log_init(void)
 	md_register_module_data();
 #endif
 	md_register_panic_data();
-	atomic_notifier_chain_register(&panic_notifier_list, &md_panic_blk);
+	/* boot-98 diag: md panic handler writes NULL and kills the panic path */
+	/* atomic_notifier_chain_register(&panic_notifier_list, &md_panic_blk); */
 #ifdef CONFIG_QCOM_MINIDUMP_PANIC_CPU_CONTEXT
 	register_die_notifier(&md_die_context_nb);
 #endif

@@ -21,6 +21,8 @@
 #include <linux/pci.h>
 #include <linux/bitops.h>
 #include <linux/property.h>
+#include <linux/of.h>
+#include <linux/sdm660_fb.h>
 #include <linux/fsl/mc.h>
 #include <linux/module.h>
 #include <trace/events/iommu.h>
@@ -1454,9 +1456,25 @@ struct iommu_domain *iommu_group_default_domain(struct iommu_group *group)
 	return group->default_domain;
 }
 
+static unsigned int sdm660_name_hash(const char *s)
+{
+	unsigned int h = 0;
+
+	while (*s)
+		h = h * 31 + (unsigned char)*s++;
+	return h & 0xffff;
+}
+
 static int add_iommu_group(struct device *dev, void *data)
 {
-	int ret = iommu_probe_device(dev);
+	int ret;
+	struct property *pp = dev->of_node ?
+		of_find_property(dev->of_node, "iommus", NULL) : NULL;
+
+	if (pp)
+		sdm660_fb_hex(0xA0090000 |
+			      sdm660_name_hash(dev_name(dev)));
+	ret = iommu_probe_device(dev);
 
 	/*
 	 * We ignore -ENODEV errors for now, as they just mean that the
@@ -1533,6 +1551,7 @@ static int iommu_bus_init(struct bus_type *bus, const struct iommu_ops *ops)
 	int err;
 	struct notifier_block *nb;
 
+	sdm660_fb_hex(0xA0090010);
 	nb = kzalloc(sizeof(struct notifier_block), GFP_KERNEL);
 	if (!nb)
 		return -ENOMEM;
@@ -1540,10 +1559,13 @@ static int iommu_bus_init(struct bus_type *bus, const struct iommu_ops *ops)
 	nb->notifier_call = iommu_bus_notifier;
 
 	err = bus_register_notifier(bus, nb);
+	sdm660_fb_hex(0xA0090011);
 	if (err)
 		goto out_free;
 
+	sdm660_fb_hex(0xA0090012);
 	err = bus_for_each_dev(bus, NULL, NULL, add_iommu_group);
+	sdm660_fb_hex(0xA0090013);
 	if (err)
 		goto out_err;
 

@@ -26,10 +26,23 @@ int mdss_pll_util_resource_init(struct platform_device *pdev,
 		goto vreg_err;
 	}
 
-	rc = msm_dss_get_clk(&pdev->dev, mp->clk_config, mp->num_clk);
-	if (rc) {
-		pr_err("Clock get failed rc=%d\n", rc);
-		goto clk_err;
+	/*
+	 * The MDSS AHB clock is provided by MMCC, which is itself a consumer
+	 * of this PLL's clocks.  MMCC registers its clock provider only after
+	 * this PLL has registered its own clocks, so resolving the clock here
+	 * would deadlock both probes.  Such PLL nodes describe the clock with
+	 * "qcom,iface-clk" instead of "clocks"; acquire it lazily on the first
+	 * enable once MMCC is up.
+	 */
+	if (of_find_property(pdev->dev.of_node, "clocks", NULL)) {
+		rc = msm_dss_get_clk(&pdev->dev, mp->clk_config,
+				     mp->num_clk);
+		if (rc) {
+			pr_err("Clock get failed rc=%d\n", rc);
+			goto clk_err;
+		}
+	} else {
+		pr_info("iface clock will be acquired on first enable\n");
 	}
 
 	return rc;
@@ -95,6 +108,62 @@ void mdss_pll_util_resource_release(struct platform_device *pdev,
 	mp->num_clk = 0;
 }
 
+static bool mdss_pll_util_clocks_ready(struct dss_module_power *mp)
+{
+	unsigned int i;
+
+	if (!mp->clk_config || !mp->num_clk)
+		return false;
+
+	for (i = 0; i < mp->num_clk; i++)
+		if (!mp->clk_config[i].clk)
+			return false;
+
+	return true;
+}
+
+/*
+ * Resolve the MDSS AHB clock through the vendor "qcom,iface-clk" property.
+ * fw_devlink does not parse this name, so it cannot create the reverse
+ * PLL -> MMCC supplier link that would keep both devices deferred forever.
+ */
+static int mdss_pll_util_get_iface_clk(struct mdss_pll_resources *pll_res)
+{
+	struct dss_module_power *mp = &pll_res->mp;
+	struct of_phandle_args clk_args;
+	struct clk *clk;
+	unsigned int i;
+	int rc;
+
+	if (!pll_res->dev || !mp->clk_config || !mp->num_clk)
+		return -ENODEV;
+
+	rc = of_parse_phandle_with_args(pll_res->dev->of_node,
+					"qcom,iface-clk", "#clock-cells", 0,
+					&clk_args);
+	if (rc) {
+		pr_err("iface clock specifier missing rc=%d\n", rc);
+		return rc;
+	}
+
+	clk = of_clk_get_from_provider(&clk_args);
+	of_node_put(clk_args.np);
+	if (IS_ERR(clk)) {
+		pr_err("iface clock lookup failed rc=%ld\n", PTR_ERR(clk));
+		return PTR_ERR(clk);
+	}
+
+	for (i = 0; i < mp->num_clk; i++) {
+		if (!mp->clk_config[i].clk) {
+			mp->clk_config[i].clk = clk;
+			return 0;
+		}
+	}
+
+	clk_put(clk);
+	return -EINVAL;
+}
+
 int mdss_pll_util_resource_enable(struct mdss_pll_resources *pll_res,
 								bool enable)
 {
@@ -102,6 +171,14 @@ int mdss_pll_util_resource_enable(struct mdss_pll_resources *pll_res,
 	struct dss_module_power *mp = &pll_res->mp;
 
 	if (enable) {
+		if (mp->num_clk && !mdss_pll_util_clocks_ready(mp)) {
+			rc = mdss_pll_util_get_iface_clk(pll_res);
+			if (rc) {
+				pr_err("Failed to get iface clock rc=%d\n", rc);
+				return rc;
+			}
+		}
+
 		rc = msm_dss_enable_vreg(mp->vreg_config, mp->num_vreg, enable);
 		if (rc) {
 			pr_err("Failed to enable vregs rc=%d\n", rc);
@@ -120,7 +197,9 @@ int mdss_pll_util_resource_enable(struct mdss_pll_resources *pll_res,
 			goto clk_err;
 		}
 	} else {
-		msm_dss_enable_clk(mp->clk_config, mp->num_clk, enable);
+		if (mdss_pll_util_clocks_ready(mp))
+			msm_dss_enable_clk(mp->clk_config, mp->num_clk,
+					   enable);
 
 		msm_dss_enable_vreg(mp->vreg_config, mp->num_vreg, enable);
 	}
@@ -377,6 +456,14 @@ static int mdss_pll_util_parse_dt_dfps_sub(struct platform_device *pdev,
 
 	/* memcopy complete dfps structure from kernel virtual memory */
 	memcpy_fromio(pll_res->dfps, area->addr, sizeof(struct dfps_info));
+
+	/*
+	 * The copy is complete, so the bootloader region can stay reserved.
+	 * Running the cleanup below on the success path frees a no-map page
+	 * that has no valid vmemmap on 5.4, which faults in early boot.
+	 */
+	of_node_put(pnode);
+	return rc;
 
 addr_err:
 	if (virt_add)

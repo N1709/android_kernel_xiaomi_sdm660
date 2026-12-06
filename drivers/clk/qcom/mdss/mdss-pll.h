@@ -84,6 +84,9 @@ struct mdss_pll_resources {
 	/* Pll specific resources like GPIO, power supply, clocks, etc*/
 	struct dss_module_power mp;
 
+	/* Back pointer for deferred clock lookup */
+	struct device *dev;
+
 	/*
 	 * dsi/edp/hmdi plls' base register, phy, gdsc and dynamic refresh
 	 * register mapping

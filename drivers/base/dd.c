@@ -17,6 +17,8 @@
  */
 
 #include <linux/debugfs.h>
+#include <linux/sdm660_fb.h>
+#include <linux/string.h>
 #include <linux/device.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
@@ -92,6 +94,18 @@ static void deferred_probe_work_func(struct work_struct *work)
 		private = list_first_entry(&deferred_probe_active_list,
 					typeof(*dev->p), deferred_probe);
 		dev = private->device;
+
+		if (!strcmp(dev_name(dev), "5000000.gpu"))
+			sdm660_fb_hex(0xD0000001);
+		else if (!strcmp(dev_name(dev), "5040000.iommu"))
+			sdm660_fb_hex(0xD0000002);
+		else if (!strcmp(dev_name(dev), "smem"))
+			sdm660_fb_hex(0xD0000003);
+		else if (strstr(dev_name(dev), "smp2p"))
+			sdm660_fb_hex(0xD0000004);
+		else
+			sdm660_fb_hex(0xD0000005);
+
 		list_del_init(&private->deferred_probe);
 
 		get_device(dev);
@@ -112,7 +126,9 @@ static void deferred_probe_work_func(struct work_struct *work)
 
 		dev_dbg(dev, "Retrying from deferred list\n");
 		bus_probe_device(dev);
+		sdm660_fb_hex(0xA00A0020);
 		mutex_lock(&deferred_probe_mutex);
+		sdm660_fb_hex(0xA00A0021);
 
 		put_device(dev);
 	}
@@ -377,10 +393,13 @@ static void driver_bound(struct device *dev)
 	pr_debug("driver: '%s': %s: bound to device '%s'\n", dev->driver->name,
 		 __func__, dev_name(dev));
 
+	sdm660_fb_hex(0xA00A0010);
 	klist_add_tail(&dev->p->knode_driver, &dev->driver->p->klist_devices);
 	device_links_driver_bound(dev);
+	sdm660_fb_hex(0xA00A0011);
 
 	device_pm_check_callbacks(dev);
+	sdm660_fb_hex(0xA00A0012);
 
 	/*
 	 * Make sure the device is no longer in one of the deferred lists and
@@ -388,12 +407,15 @@ static void driver_bound(struct device *dev)
 	 */
 	driver_deferred_probe_del(dev);
 	driver_deferred_probe_trigger();
+	sdm660_fb_hex(0xA00A0013);
 
 	if (dev->bus)
 		blocking_notifier_call_chain(&dev->bus->p->bus_notifier,
 					     BUS_NOTIFY_BOUND_DRIVER, dev);
+	sdm660_fb_hex(0xA00A0014);
 
 	kobject_uevent(&dev->kobj, KOBJ_BIND);
+	sdm660_fb_hex(0xA00A0015);
 }
 
 static ssize_t coredump_store(struct device *dev, struct device_attribute *attr,
@@ -565,6 +587,7 @@ re_probe:
 
 	if (dev->bus->probe) {
 		ret = dev->bus->probe(dev);
+		sdm660_fb_hex(0xA00A0004);
 		if (ret)
 			goto probe_failed;
 	} else if (drv->probe) {
@@ -586,6 +609,8 @@ re_probe:
 			goto dev_sysfs_state_synced_failed;
 		}
 	}
+
+	sdm660_fb_hex(0xA00A0006);
 
 	if (test_remove) {
 		test_remove = false;
@@ -610,11 +635,15 @@ re_probe:
 	}
 
 	pinctrl_init_done(dev);
+	sdm660_fb_hex(0xA00A0007);
 
 	if (dev->pm_domain && dev->pm_domain->sync)
 		dev->pm_domain->sync(dev);
+	sdm660_fb_hex(0xA00A0008);
 
+	sdm660_fb_hex(0xA00A0009);
 	driver_bound(dev);
+	sdm660_fb_hex(0xA00A000A);
 	ret = 1;
 	pr_debug("bus: '%s': %s: bound device %s to driver %s\n",
 		 drv->bus->name, __func__, dev_name(dev), drv->name);
@@ -750,12 +779,16 @@ int driver_probe_device(struct device_driver *drv, struct device *dev)
 		ret = really_probe_debug(dev, drv);
 	else
 		ret = really_probe(dev, drv);
+	sdm660_fb_hex(0xA00A0038);
 	pm_request_idle(dev);
+	sdm660_fb_hex(0xA00A0039);
 
 	if (dev->parent)
 		pm_runtime_put(dev->parent);
+	sdm660_fb_hex(0xA00A003A);
 
 	pm_runtime_put_suppliers(dev);
+	sdm660_fb_hex(0xA00A003B);
 	return ret;
 }
 
@@ -932,6 +965,7 @@ static int __device_attach(struct device *dev, bool allow_async)
 
 		ret = bus_for_each_drv(dev->bus, NULL, &data,
 					__device_attach_driver);
+		sdm660_fb_hex(0xA00A0030);
 		if (!ret && allow_async && data.have_async) {
 			/*
 			 * If we could not find appropriate driver
@@ -949,9 +983,11 @@ static int __device_attach(struct device *dev, bool allow_async)
 
 		if (dev->parent)
 			pm_runtime_put(dev->parent);
+		sdm660_fb_hex(0xA00A0031);
 	}
 out_unlock:
 	device_unlock(dev);
+	sdm660_fb_hex(0xA00A0032);
 	if (async)
 		async_schedule_dev(__device_attach_async_helper, dev);
 	return ret;

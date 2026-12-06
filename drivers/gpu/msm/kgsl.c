@@ -7,6 +7,7 @@
 #include <uapi/linux/msm_ion.h>
 #include <uapi/linux/sched/types.h>
 #include <linux/ctype.h>
+#include <linux/sdm660_fb.h>
 #include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/dma-buf.h>
@@ -1243,6 +1244,7 @@ static int kgsl_open(struct inode *inodep, struct file *filep)
 		return -ENODEV;
 	}
 
+	pr_info("K57 open: minor=%u pm_get begin\n", minor);
 	result = pm_runtime_get_sync(&device->pdev->dev);
 	if (result < 0) {
 		dev_err(device->dev,
@@ -1251,6 +1253,7 @@ static int kgsl_open(struct inode *inodep, struct file *filep)
 		return result;
 	}
 	result = 0;
+	pr_info("K57 open: pm_get ok\n");
 
 	dev_priv = device->ftbl->device_private_create();
 	if (dev_priv == NULL) {
@@ -1261,15 +1264,19 @@ static int kgsl_open(struct inode *inodep, struct file *filep)
 	dev_priv->device = device;
 	filep->private_data = dev_priv;
 
+	pr_info("K57 open: open_device begin\n");
 	result = kgsl_open_device(device);
 	if (result)
 		goto err;
+	pr_info("K57 open: open_device ok\n");
 
+	pr_info("K57 open: process_open ok\n");
 	/*
 	 * Get file (per process) private struct. This must be done
 	 * after the first start so that the global pagetable mappings
 	 * are set up before we create the per-process pagetable.
 	 */
+	pr_info("K57 open: process_open begin\n");
 	dev_priv->process_priv = kgsl_process_private_open(device);
 	if (IS_ERR(dev_priv->process_priv)) {
 		result = PTR_ERR(dev_priv->process_priv);
@@ -4495,14 +4502,17 @@ int kgsl_device_platform_probe(struct kgsl_device *device)
 	struct platform_device *pdev = device->pdev;
 	int status = -EINVAL;
 
+	sdm660_fb_hex(0xA0020001);
 	status = _register_device(device);
 	if (status)
 		return status;
+	sdm660_fb_hex(0xA0020002);
 
 	/* Can return -EPROBE_DEFER */
 	status = kgsl_pwrctrl_init(device);
 	if (status)
 		goto error;
+	sdm660_fb_hex(0xA0020003);
 
 	if (!devm_request_mem_region(&pdev->dev, device->reg_phys,
 				device->reg_len, device->name)) {
@@ -4510,6 +4520,7 @@ int kgsl_device_platform_probe(struct kgsl_device *device)
 		status = -ENODEV;
 		goto error_pwrctrl_close;
 	}
+	sdm660_fb_hex(0xA0020004);
 
 	device->reg_virt = devm_ioremap(&pdev->dev, device->reg_phys,
 					device->reg_len);
@@ -4519,6 +4530,7 @@ int kgsl_device_platform_probe(struct kgsl_device *device)
 		status = -ENODEV;
 		goto error_pwrctrl_close;
 	}
+	sdm660_fb_hex(0xA0020005);
 
 	status = kgsl_request_irq(pdev, "kgsl_3d0_irq",
 		kgsl_irq_handler, device);
@@ -4527,6 +4539,7 @@ int kgsl_device_platform_probe(struct kgsl_device *device)
 
 	device->pwrctrl.interrupt_num = status;
 	disable_irq(device->pwrctrl.interrupt_num);
+	sdm660_fb_hex(0xA0020006);
 
 	device->events_worker = kthread_create_worker(0, "kgsl-events");
 
@@ -4537,11 +4550,14 @@ int kgsl_device_platform_probe(struct kgsl_device *device)
 	}
 
 	sched_set_fifo(device->events_worker->task);
+	sdm660_fb_hex(0xA0020007);
 
 	/* This can return -EPROBE_DEFER */
+	sdm660_fb_hex(0xA0020008);
 	status = kgsl_mmu_probe(device);
 	if (status != 0)
 		goto error_pwrctrl_close;
+	sdm660_fb_hex(0xA0020009);
 
 	rwlock_init(&device->context_lock);
 	spin_lock_init(&device->submit_lock);
@@ -4559,6 +4575,7 @@ int kgsl_device_platform_probe(struct kgsl_device *device)
 	/* Initialize common sysfs entries */
 	kgsl_pwrctrl_init_sysfs(device);
 
+	sdm660_fb_hex(0xA002000A);
 	return 0;
 
 error_pwrctrl_close:

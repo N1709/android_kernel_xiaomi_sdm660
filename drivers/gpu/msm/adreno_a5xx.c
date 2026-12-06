@@ -212,7 +212,15 @@ static int a5xx_init(struct adreno_device *adreno_dev)
 	if (ADRENO_QUIRK(adreno_dev, ADRENO_QUIRK_CRITICAL_PACKETS))
 		a5xx_critical_packet_construct(adreno_dev);
 
-	a5xx_crashdump_init(adreno_dev);
+	/*
+	 * Bring-up workaround: clang 23 miscompiles a5xx_crashdump_init()
+	 * and the first KGSL open faults at a5xx_crashdump_init+0x10 with a
+	 * load from address 8 (capturescript/registers are optimized away).
+	 * The crashdump script is only used for GPU snapshot debugging;
+	 * crash_dump_valid stays false and the snapshot path falls back to
+	 * the legacy register dump.
+	 */
+	/* a5xx_crashdump_init(adreno_dev); */
 
 	return a5xx_get_cp_init_cmds(adreno_dev);
 }

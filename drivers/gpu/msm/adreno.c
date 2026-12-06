@@ -4,6 +4,7 @@
  * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 #include <linux/component.h>
+#include <linux/sdm660_fb.h>
 #include <linux/delay.h>
 #include <linux/firmware.h>
 #include <linux/input.h>
@@ -1440,29 +1441,35 @@ int adreno_device_probe(struct platform_device *pdev,
 	u32 size;
 
 	place_marker("M - DRIVER GPU Init");
+	sdm660_fb_hex(0xA0010001);
 
 	/* Initialize the adreno device structure */
 	adreno_setup_device(adreno_dev);
+	sdm660_fb_hex(0xA0010002);
 
 	dev_set_drvdata(dev, device);
 
 	device->pdev = pdev;
 
 	adreno_update_soc_hw_revision_quirks(adreno_dev, pdev);
+	sdm660_fb_hex(0xA0010003);
 
 	status = adreno_read_speed_bin(pdev);
 	if (status < 0)
 		return status;
 
 	device->speed_bin = status;
+	sdm660_fb_hex(0xA0010004);
 
 	status = adreno_of_get_power(adreno_dev, pdev);
 	if (status)
 		return status;
+	sdm660_fb_hex(0xA0010005);
 
 	status = kgsl_bus_init(device, pdev);
 	if (status)
 		goto err;
+	sdm660_fb_hex(0xA0010006);
 
 	/*
 	 * Bind the GMU components (if applicable) before doing the KGSL
@@ -1510,9 +1517,11 @@ int adreno_device_probe(struct platform_device *pdev,
 	if (!IS_ERR_OR_NULL(adreno_dev->gpuhtw_llc_slice))
 		kgsl_mmu_set_feature(device, KGSL_MMU_LLCC_ENABLE);
 
+	sdm660_fb_hex(0xA0010007);
 	status = kgsl_device_platform_probe(device);
 	if (status)
 		goto err;
+	sdm660_fb_hex(0xA0010008);
 
 	/* Probe for the optional CX_DBGC block */
 	adreno_cx_dbgc_probe(device);
@@ -1535,6 +1544,7 @@ int adreno_device_probe(struct platform_device *pdev,
 		kgsl_device_platform_remove(device);
 		goto err;
 	}
+	sdm660_fb_hex(0xA0010009);
 
 	/* Initialize the snapshot engine */
 	size = adreno_dev->gpucore->snapshot_size;
@@ -1548,6 +1558,7 @@ int adreno_device_probe(struct platform_device *pdev,
 		size = SZ_1M;
 
 	kgsl_device_snapshot_probe(device, size);
+	sdm660_fb_hex(0xA001000A);
 
 	adreno_debugfs_init(adreno_dev);
 	adreno_profile_init(adreno_dev);
@@ -1557,9 +1568,11 @@ int adreno_device_probe(struct platform_device *pdev,
 	adreno_sysfs_init(adreno_dev);
 
 	kgsl_pwrscale_init(device, pdev, CONFIG_QCOM_ADRENO_DEFAULT_GOVERNOR);
+	sdm660_fb_hex(0xA001000B);
 
 	/* Initialize coresight for the target */
 	adreno_coresight_init(adreno_dev);
+	sdm660_fb_hex(0xA001000C);
 
 #ifdef CONFIG_INPUT
 	if (!device->pwrctrl.input_disable) {
@@ -1577,6 +1590,7 @@ int adreno_device_probe(struct platform_device *pdev,
 #endif
 
 	place_marker("M - DRIVER GPU Ready");
+	sdm660_fb_hex(0xA001000D);
 
 	return 0;
 err:
@@ -1596,6 +1610,9 @@ static int adreno_bind(struct device *dev)
 	struct platform_device *pdev = to_platform_device(dev);
 	const struct adreno_gpu_core *gpucore;
 	u32 chipid;
+	int status;
+
+	sdm660_fb_hex(0xA0010010);
 
 	if (adreno_is_gpu_disabled(pdev)) {
 		dev_err(&pdev->dev, "adreno: GPU is disabled on this device\n");
@@ -1606,7 +1623,13 @@ static int adreno_bind(struct device *dev)
 	if (IS_ERR(gpucore))
 		return PTR_ERR(gpucore);
 
-	return gpucore->gpudev->probe(pdev, chipid, gpucore);
+	sdm660_fb_hex(0xA0010011);
+
+	sdm660_fb_hex(0xA0010012);
+	status = gpucore->gpudev->probe(pdev, chipid, gpucore);
+	sdm660_fb_hex(status ? 0xA0010013 : 0xA0010014);
+
+	return status;
 }
 
 static void _adreno_free_memories(struct adreno_device *adreno_dev)
@@ -2158,10 +2181,12 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	/* Clear any GPU faults that might have been left over */
 	adreno_clear_gpu_fault(adreno_dev);
 
+	pr_info("K57 start: entry state=%u\n", state);
 	/* Put the GPU in a responsive state */
 	status = kgsl_pwrctrl_change_state(device, KGSL_STATE_AWARE);
 	if (status)
 		goto error_pwr_off;
+	pr_info("K57 start: aware ok\n");
 
 	/* Set any stale active contexts to NULL */
 	adreno_set_active_ctxs_null(adreno_dev);
@@ -2175,9 +2200,11 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 
 	adreno_ringbuffer_set_global(adreno_dev, 0);
 
+	pr_info("K57 start: mmu begin\n");
 	status = kgsl_mmu_start(device);
 	if (status)
 		goto error_pwr_off;
+	pr_info("K57 start: mmu ok\n");
 
 	adreno_get_bus_counters(adreno_dev);
 
@@ -2186,22 +2213,27 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	/* Restore performance counter registers with saved values */
 	adreno_perfcounter_restore(adreno_dev);
 
+	pr_info("K57 start: gpudev start begin\n");
 	/* Start the GPU */
 	gpudev->start(adreno_dev);
+	pr_info("K57 start: gpudev start ok\n");
 
 	/* Re-initialize the coresight registers if applicable */
 	adreno_coresight_start(adreno_dev);
 
 	adreno_irqctrl(adreno_dev, 1);
+	pr_info("K57 start: irq on\n");
 
 	adreno_perfcounter_start(adreno_dev);
 
 	/* Clear FSR here in case it is set from a previous pagefault */
 	kgsl_mmu_clear_fsr(&device->mmu);
 
+	pr_info("K57 start: rb begin\n");
 	status = gpudev->rb_start(adreno_dev);
 	if (status)
 		goto error_pwr_off;
+	pr_info("K57 start: rb ok\n");
 
 	/*
 	 * At this point it is safe to assume that we recovered. Setting

@@ -126,8 +126,10 @@ static int synaptics_rmi4_free_fingers(struct synaptics_rmi4_data *rmi4_data);
 static int synaptics_rmi4_reinit_device(struct synaptics_rmi4_data *rmi4_data);
 static int synaptics_rmi4_reset_device(struct synaptics_rmi4_data *rmi4_data,
 		bool rebuild);
+#if IS_ENABLED(CONFIG_DRM)
 static int synaptics_rmi4_dsi_panel_notifier_cb(struct notifier_block *self,
 		unsigned long event, void *data);
+#endif
 struct drm_panel *active_panel;
 #ifdef CONFIG_HAS_EARLYSUSPEND
 #ifndef CONFIG_FB
@@ -3671,6 +3673,8 @@ static int synaptics_rmi4_get_reg(struct synaptics_rmi4_data *rmi4_data,
 		goto regulator_put;
 	}
 
+	retval = 0;
+
 	if ((bdata->pwr_reg_name != NULL) && (*bdata->pwr_reg_name != 0)) {
 		rmi4_data->pwr_reg = regulator_get(rmi4_data->pdev->dev.parent,
 				bdata->pwr_reg_name);
@@ -3683,23 +3687,25 @@ static int synaptics_rmi4_get_reg(struct synaptics_rmi4_data *rmi4_data,
 		}
 	}
 
-	retval = regulator_set_load(rmi4_data->pwr_reg,
-		20000);
-	if (retval < 0) {
-		dev_err(rmi4_data->pdev->dev.parent,
-			"%s: Failed to set regulator current avdd\n",
-				__func__);
-		goto regulator_put;
-	}
+	if (rmi4_data->pwr_reg) {
+		retval = regulator_set_load(rmi4_data->pwr_reg,
+			20000);
+		if (retval < 0) {
+			dev_err(rmi4_data->pdev->dev.parent,
+				"%s: Failed to set regulator current avdd\n",
+					__func__);
+			goto regulator_put;
+		}
 
-	retval = regulator_set_voltage(rmi4_data->pwr_reg,
-			3000000,
-			3008000);
-	if (retval < 0) {
-		dev_err(rmi4_data->pdev->dev.parent,
-				"%s: Failed to set regulator voltage avdd\n",
-				__func__);
-		goto regulator_put;
+		retval = regulator_set_voltage(rmi4_data->pwr_reg,
+				3000000,
+				3008000);
+		if (retval < 0) {
+			dev_err(rmi4_data->pdev->dev.parent,
+					"%s: Failed to set regulator voltage avdd\n",
+					__func__);
+			goto regulator_put;
+		}
 	}
 
 	if ((bdata->bus_reg_name != NULL) && (*bdata->bus_reg_name != 0)) {
@@ -3714,23 +3720,25 @@ static int synaptics_rmi4_get_reg(struct synaptics_rmi4_data *rmi4_data,
 		}
 	}
 
-	retval = regulator_set_load(rmi4_data->bus_reg,
-		62000);
-	if (retval < 0) {
-		dev_err(rmi4_data->pdev->dev.parent,
-				"%s: Failed to set regulator current vdd\n",
-				__func__);
-		goto regulator_put;
-	}
+	if (rmi4_data->bus_reg) {
+		retval = regulator_set_load(rmi4_data->bus_reg,
+			62000);
+		if (retval < 0) {
+			dev_err(rmi4_data->pdev->dev.parent,
+					"%s: Failed to set regulator current vdd\n",
+					__func__);
+			goto regulator_put;
+		}
 
-	retval = regulator_set_voltage(rmi4_data->bus_reg,
-			1800000,
-			1800000);
-	if (retval < 0) {
-		dev_err(rmi4_data->pdev->dev.parent,
-				"%s: Failed to set regulator voltage avdd\n",
-				__func__);
-		goto regulator_put;
+		retval = regulator_set_voltage(rmi4_data->bus_reg,
+				1800000,
+				1800000);
+		if (retval < 0) {
+			dev_err(rmi4_data->pdev->dev.parent,
+					"%s: Failed to set regulator voltage avdd\n",
+					__func__);
+			goto regulator_put;
+		}
 	}
 
 	return 0;
@@ -4227,7 +4235,7 @@ EXPORT_SYMBOL(synaptics_rmi4_new_function);
 
 static int synaptics_rmi4_probe(struct platform_device *pdev)
 {
-	int retval;
+	int retval = 0;
 	struct synaptics_rmi4_data *rmi4_data;
 	const struct synaptics_dsx_hw_interface *hw_if;
 	const struct synaptics_dsx_board_data *bdata;
@@ -4279,6 +4287,7 @@ static int synaptics_rmi4_probe(struct platform_device *pdev)
 	vir_button_map = bdata->vir_button_map;
 
 	rmi4_data->initialized = false;
+#if IS_ENABLED(CONFIG_DRM)
 	rmi4_data->fb_notifier.notifier_call =
 					synaptics_rmi4_dsi_panel_notifier_cb;
 	if (active_panel) {
@@ -4291,6 +4300,7 @@ static int synaptics_rmi4_probe(struct platform_device *pdev)
 			goto err_drm_reg;
 		}
 	}
+#endif
 	rmi4_data->rmi4_probe_wq = create_singlethread_workqueue(
 						"Synaptics_rmi4_probe_wq");
 	if (!rmi4_data->rmi4_probe_wq) {
@@ -4305,11 +4315,15 @@ static int synaptics_rmi4_probe(struct platform_device *pdev)
 	return retval;
 
 err_probe_wq:
+#if IS_ENABLED(CONFIG_DRM)
 	if (active_panel)
 		drm_panel_notifier_unregister(active_panel,
 				&rmi4_data->fb_notifier);
+#endif
 
+#if IS_ENABLED(CONFIG_DRM)
 err_drm_reg:
+#endif
 	kfree(rmi4_data);
 
 	return retval;
@@ -4329,13 +4343,18 @@ static void synaptics_rmi4_defer_probe(struct work_struct *work)
 	hw_if = rmi4_data->hw_if;
 	bdata = hw_if->board_data;
 
-	init_completion(&rmi4_data->drm_init_done);
-	retval = wait_for_completion_interruptible(&rmi4_data->drm_init_done);
-	if (retval < 0) {
-		dev_err(&pdev->dev,
-				"%s: Wait for DRM init was interrupted\n",
-				__func__);
-		goto err_drm_init_wait;
+	if (active_panel) {
+		init_completion(&rmi4_data->drm_init_done);
+		retval = wait_for_completion_interruptible(
+				&rmi4_data->drm_init_done);
+		if (retval < 0) {
+			dev_err(&pdev->dev,
+					"%s: Wait for DRM init was interrupted\n",
+					__func__);
+			goto err_drm_init_wait;
+		}
+	} else {
+		rmi4_data->fb_ready = true;
 	}
 
 	retval = synaptics_rmi4_get_reg(rmi4_data, true);
@@ -4539,9 +4558,11 @@ err_enable_reg:
 
 err_get_reg:
 err_drm_init_wait:
+#if IS_ENABLED(CONFIG_DRM)
 	if (active_panel)
 		drm_panel_notifier_unregister(active_panel,
 				&rmi4_data->fb_notifier);
+#endif
 	cancel_work_sync(&rmi4_data->rmi4_probe_work);
 	destroy_workqueue(rmi4_data->rmi4_probe_wq);
 	kfree(rmi4_data);
@@ -4581,9 +4602,11 @@ static int synaptics_rmi4_remove(struct platform_device *pdev)
 
 	synaptics_rmi4_irq_enable(rmi4_data, false, false);
 
+#if IS_ENABLED(CONFIG_DRM)
 	if (active_panel)
 		drm_panel_notifier_unregister(active_panel,
 				&rmi4_data->fb_notifier);
+#endif
 
 #ifdef USE_EARLYSUSPEND
 	unregister_early_suspend(&rmi4_data->early_suspend);
@@ -4627,6 +4650,7 @@ static int synaptics_rmi4_remove(struct platform_device *pdev)
 	return 0;
 }
 
+#if IS_ENABLED(CONFIG_DRM)
 static int synaptics_rmi4_dsi_panel_notifier_cb(struct notifier_block *self,
 		unsigned long event, void *data)
 {
@@ -4667,6 +4691,7 @@ static int synaptics_rmi4_dsi_panel_notifier_cb(struct notifier_block *self,
 
 	return 0;
 }
+#endif
 
 #ifdef USE_EARLYSUSPEND
 static int synaptics_rmi4_early_suspend(struct early_suspend *h)

@@ -4,6 +4,7 @@
  */
 
 #include <linux/interconnect.h>
+#include <linux/sdm660_fb.h>
 #include <linux/msm_kgsl.h>
 #include <linux/of_device.h>
 #include <linux/pm_runtime.h>
@@ -1523,9 +1524,11 @@ int kgsl_pwrctrl_init(struct kgsl_device *device)
 	struct platform_device *pdev = device->pdev;
 	struct kgsl_pwrctrl *pwr = &device->pwrctrl;
 
+	sdm660_fb_hex(0xA0070001);
 	result = _get_clocks(device);
 	if (result)
 		return result;
+	sdm660_fb_hex(0xA0070002);
 
 	/* Make sure we have a source clk for freq setting */
 	if (pwr->grp_clks[0] == NULL)
@@ -1750,16 +1753,24 @@ static int kgsl_pwrctrl_enable(struct kgsl_device *device)
 	} else {
 		level = pwr->default_pwrlevel;
 	}
+	pr_info("K57 pwr: enable level=%d\n", level);
 
 	kgsl_pwrctrl_pwrlevel_change(device, level);
+	pr_info("K57 pwr: level ok\n");
 
 	/* Order pwrrail/clk sequence based upon platform */
+	pr_info("K57 pwr: rail begin\n");
 	status = kgsl_pwrctrl_pwrrail(device, KGSL_PWRFLAGS_ON);
+	pr_info("K57 pwr: rail=%d\n", status);
 	if (status)
 		return status;
 	kgsl_pwrctrl_clk(device, KGSL_PWRFLAGS_ON, KGSL_STATE_ACTIVE);
+	pr_info("K57 pwr: clk ok\n");
 	kgsl_pwrctrl_axi(device, KGSL_PWRFLAGS_ON);
-	return device->ftbl->regulator_enable(device);
+	pr_info("K57 pwr: axi ok\n");
+	status = device->ftbl->regulator_enable(device);
+	pr_info("K57 pwr: done=%d\n", status);
+	return status;
 }
 
 void kgsl_pwrctrl_clear_l3_vote(struct kgsl_device *device)

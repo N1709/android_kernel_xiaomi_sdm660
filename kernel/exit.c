@@ -773,6 +773,44 @@ void __noreturn do_exit(long code)
 	struct task_struct *tsk = current;
 	int group_dead;
 
+	/* whyred debug: identify the userspace abort site when PID 1 exits. */
+	if (unlikely(is_global_init(tsk))) {
+		struct pt_regs *regs = task_pt_regs(tsk);
+		unsigned long vals[64];
+		unsigned long sp = regs->sp;
+		int i, n = 0;
+
+		pagefault_disable();
+		for (i = 0; i < ARRAY_SIZE(vals); i++) {
+			if (__get_user(vals[i], (unsigned long __user *)(sp + i * 8)))
+				break;
+			n++;
+		}
+		pagefault_enable();
+
+		pr_err("init-exit: pc=%016lx lr=%016lx sp=%016lx fp=%016lx syscall=%lu arg0=%ld\n",
+		       regs->pc, regs->regs[30], sp, regs->regs[29],
+		       regs->regs[8], (long)regs->regs[0]);
+		for (i = 0; i < n; i++)
+			pr_err("init-exit: [sp+%02x] %016lx\n", i * 8, vals[i]);
+
+		{
+			unsigned long fp = regs->regs[29];
+			for (i = 0; i < 10 && fp; i++) {
+				unsigned long next_fp = 0, lr = 0;
+				if (__get_user(next_fp, (unsigned long __user *)fp) ||
+				    __get_user(lr, (unsigned long __user *)(fp + 8)))
+					break;
+				pr_err("init-exit: frame[%d] fp=%016lx lr=%016lx\n", i, fp, lr);
+				if (next_fp <= fp)
+					break;
+				fp = next_fp;
+			}
+		}
+		pr_err("init-exit-summary: pc=%016lx lr=%016lx sp=%016lx syscall=%lu arg0=%ld\\n",
+		       regs->pc, regs->regs[30], sp, regs->regs[8], (long)regs->regs[0]);
+	}
+
 	/*
 	 * We can get here from a kernel oops, sometimes with preemption off.
 	 * Start by checking for critical errors.

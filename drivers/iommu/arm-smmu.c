@@ -18,6 +18,7 @@
 #define pr_fmt(fmt) "arm-smmu: " fmt
 
 #include <linux/acpi.h>
+#include <linux/sdm660_fb.h>
 #include <linux/acpi_iort.h>
 #include <linux/bitfield.h>
 #include <linux/delay.h>
@@ -680,6 +681,7 @@ static int arm_smmu_power_on_slow(struct arm_smmu_power_resources *pwr)
 {
 	int ret;
 
+	sdm660_fb_hex(0xA0050001);
 	mutex_lock(&pwr->power_lock);
 	if (pwr->power_count > 0) {
 		pwr->power_count += 1;
@@ -690,14 +692,17 @@ static int arm_smmu_power_on_slow(struct arm_smmu_power_resources *pwr)
 	ret = arm_smmu_raise_interconnect_bw(pwr);
 	if (ret)
 		goto out_unlock;
+	sdm660_fb_hex(0xA0050002);
 
 	ret = arm_smmu_enable_regulators(pwr);
 	if (ret)
 		goto out_disable_bus;
+	sdm660_fb_hex(0xA0050003);
 
 	ret = arm_smmu_prepare_clocks(pwr);
 	if (ret)
 		goto out_disable_regulators;
+	sdm660_fb_hex(0xA0050004);
 
 	pwr->power_count = 1;
 	mutex_unlock(&pwr->power_lock);
@@ -737,13 +742,16 @@ int arm_smmu_power_on(struct arm_smmu_power_resources *pwr)
 {
 	int ret;
 
+	sdm660_fb_hex(0xA0050010);
 	ret = arm_smmu_power_on_slow(pwr);
 	if (ret)
 		return ret;
+	sdm660_fb_hex(0xA0050011);
 
 	ret = arm_smmu_power_on_atomic(pwr);
 	if (ret)
 		goto out_disable;
+	sdm660_fb_hex(0xA0050012);
 
 	return 0;
 
@@ -773,6 +781,7 @@ static int arm_smmu_domain_power_on(struct iommu_domain *domain,
 	if (atomic_domain)
 		return arm_smmu_power_on_atomic(smmu->pwr);
 
+	sdm660_fb_hex(0xA00400C1);
 	return arm_smmu_power_on(smmu->pwr);
 }
 
@@ -1327,6 +1336,7 @@ int iommu_get_fault_ids(struct iommu_domain *domain,
 	smmu = smmu_domain->smmu;
 	idx = smmu_domain->cfg.cbndx;
 
+	sdm660_fb_hex(0xA00400C2);
 	ret = arm_smmu_power_on(smmu->pwr);
 	if (ret)
 		return ret;
@@ -1370,6 +1380,7 @@ static irqreturn_t arm_smmu_context_fault(int irq, void *dev)
 				      DEFAULT_RATELIMIT_BURST);
 	int idx = smmu_domain->cfg.cbndx;
 
+	sdm660_fb_hex(0xA00400C3);
 	ret = arm_smmu_power_on(smmu->pwr);
 	if (ret)
 		return IRQ_NONE;
@@ -1513,6 +1524,7 @@ static irqreturn_t arm_smmu_global_fault(int irq, void *dev)
 	u32 gfsr, gfsynr0, gfsynr1, gfsynr2;
 	struct arm_smmu_device *smmu = dev;
 
+	sdm660_fb_hex(0xA00400C4);
 	if (arm_smmu_power_on(smmu->pwr))
 		return IRQ_NONE;
 
@@ -2017,12 +2029,15 @@ static int arm_smmu_setup_context_bank(struct arm_smmu_domain *smmu_domain,
 	bool dynamic = is_dynamic_domain(domain);
 	int irq, ret = 0;
 
+	sdm660_fb_hex(0xA0060020);
 	if (!dynamic) {
 		/* Initialise the context bank with our page table cfg */
 		arm_smmu_init_context_bank(smmu_domain,
 					   smmu_domain->pgtbl_info);
+		sdm660_fb_hex(0xA0060021);
 		arm_smmu_write_context_bank(smmu, cfg->cbndx,
 					    smmu_domain->attributes);
+		sdm660_fb_hex(0xA0060022);
 
 		if (smmu->impl && smmu->impl->init_context_bank)
 			smmu->impl->init_context_bank(smmu_domain, dev);
@@ -2047,9 +2062,11 @@ static int arm_smmu_setup_context_bank(struct arm_smmu_domain *smmu_domain,
 				cfg->irptndx, irq);
 			cfg->irptndx = INVALID_IRPTNDX;
 		}
+		sdm660_fb_hex(0xA0060023);
 	} else {
 		cfg->irptndx = INVALID_IRPTNDX;
 	}
+	sdm660_fb_hex(0xA0060024);
 
 	return ret;
 }
@@ -2071,6 +2088,7 @@ static int arm_smmu_init_domain_context(struct iommu_domain *domain,
 	struct io_pgtable *iop;
 	bool split_tables = false;
 
+	sdm660_fb_hex(0xA0060010);
 	mutex_lock(&smmu_domain->init_mutex);
 	if (smmu_domain->smmu)
 		goto out_unlock;
@@ -2083,6 +2101,7 @@ static int arm_smmu_init_domain_context(struct iommu_domain *domain,
 			goto out_unlock;
 		}
 	}
+	sdm660_fb_hex(0xA0060011);
 
 	if (domain->type == IOMMU_DOMAIN_IDENTITY) {
 		smmu_domain->stage = ARM_SMMU_DOMAIN_BYPASS;
@@ -2206,6 +2225,7 @@ static int arm_smmu_init_domain_context(struct iommu_domain *domain,
 		goto out_unlock;
 
 	cfg->cbndx = ret;
+	sdm660_fb_hex(0xA0060012);
 
 	smmu_domain->smmu = smmu;
 	if (smmu->impl && smmu->impl->init_context) {
@@ -2241,6 +2261,7 @@ static int arm_smmu_init_domain_context(struct iommu_domain *domain,
 		ret = -ENOMEM;
 		goto out_clear_smmu;
 	}
+	sdm660_fb_hex(0xA0060013);
 	if (split_tables) {
 		ttbr1_pgtbl_info->iova_base = ttbr0_pgtbl_info->iova_base;
 		ttbr1_pgtbl_info->iova_end = ttbr0_pgtbl_info->iova_end;
@@ -2296,13 +2317,16 @@ static int arm_smmu_init_domain_context(struct iommu_domain *domain,
 	if (ret)
 		goto out_logger;
 
+	sdm660_fb_hex(0xA0060014);
 	ret = arm_smmu_setup_context_bank(smmu_domain, smmu, dev);
 	if (ret)
 		goto out_logger;
+	sdm660_fb_hex(0xA0060015);
 
 	strlcpy(smmu_domain->domain.name, dev_name(dev),
 		sizeof(smmu_domain->domain.name));
 	mutex_unlock(&smmu_domain->init_mutex);
+	sdm660_fb_hex(0xA0060016);
 
 	return 0;
 
@@ -2341,6 +2365,7 @@ static void arm_smmu_destroy_domain_context(struct iommu_domain *domain)
 	if (ret < 0)
 		return;
 
+	sdm660_fb_hex(0xA00400C5);
 	ret = arm_smmu_power_on(smmu->pwr);
 	if (ret) {
 		WARN_ONCE(ret, "Woops, powering on smmu %pK failed. Leaking context bank\n",
@@ -2610,6 +2635,7 @@ static int arm_smmu_master_alloc_smes(struct device *dev)
 	struct iommu_group *group;
 	int i, idx, ret;
 
+	sdm660_fb_hex(0xA0040058);
 	mutex_lock(&smmu->iommu_group_mutex);
 	mutex_lock(&smmu->stream_map_mutex);
 	/* Figure out a viable stream map entry allocation */
@@ -2636,6 +2662,7 @@ static int arm_smmu_master_alloc_smes(struct device *dev)
 		cfg->smendx[i] = (s16)idx;
 	}
 	mutex_unlock(&smmu->stream_map_mutex);
+	sdm660_fb_hex(0xA0040059);
 
 	group = iommu_group_get_for_dev(dev);
 	if (!group)
@@ -2651,6 +2678,7 @@ static int arm_smmu_master_alloc_smes(struct device *dev)
 		smmu->s2crs[idx].group = group;
 
 	mutex_unlock(&smmu->iommu_group_mutex);
+	sdm660_fb_hex(0xA004005A);
 	return 0;
 
 iommu_group_err:
@@ -3076,6 +3104,7 @@ static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev)
 	struct arm_smmu_domain *smmu_domain = to_smmu_domain(domain);
 	int s1_bypass = 0;
 
+	sdm660_fb_hex(0xA0040070);
 	if (!fwspec || fwspec->ops != &arm_smmu_ops.iommu_ops) {
 		dev_err(dev, "cannot attach to SMMU, is it on the same bus?\n");
 		return -ENXIO;
@@ -3098,6 +3127,7 @@ static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev)
 		return ret;
 
 	/* Enable Clocks and Power */
+	sdm660_fb_hex(0xA00400C6);
 	ret = arm_smmu_power_on(smmu->pwr);
 	if (ret) {
 		arm_smmu_rpm_put(smmu);
@@ -3105,9 +3135,11 @@ static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev)
 	}
 
 	/* Ensure that the domain is finalised */
+	sdm660_fb_hex(0xA0040071);
 	ret = arm_smmu_init_domain_context(domain, smmu, dev);
 	if (ret < 0)
 		goto out_power_off;
+	sdm660_fb_hex(0xA0040072);
 
 	ret = arm_smmu_domain_get_attr(domain, DOMAIN_ATTR_S1_BYPASS,
 					&s1_bypass);
@@ -3134,6 +3166,7 @@ static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev)
 
 	/* Looks ok, so add the device to the domain */
 	ret = arm_smmu_domain_add_master(smmu_domain, fwspec);
+	sdm660_fb_hex(0xA0040073);
 
 out_power_off:
 	/*
@@ -3141,12 +3174,14 @@ out_power_off:
 	 * detached
 	 */
 	if (!ret && test_bit(DOMAIN_ATTR_ATOMIC, smmu_domain->attributes)) {
+		sdm660_fb_hex(0xA00400C7);
 		WARN_ON(arm_smmu_power_on(smmu->pwr));
 		arm_smmu_power_off_atomic(smmu, smmu->pwr);
 	}
 
 	arm_smmu_power_off(smmu, smmu->pwr);
 	arm_smmu_rpm_put(smmu);
+	sdm660_fb_hex(0xA0040074);
 
 	return ret;
 }
@@ -3538,6 +3573,7 @@ static phys_addr_t arm_smmu_iova_to_phys_hard(struct iommu_domain *domain,
 	if (smmu->options & ARM_SMMU_OPT_DISABLE_ATOS)
 		return 0;
 
+	sdm660_fb_hex(0xA00400C8);
 	if (arm_smmu_power_on(smmu_domain->smmu->pwr))
 		return 0;
 
@@ -3593,6 +3629,7 @@ static int arm_smmu_add_device(struct device *dev)
 	struct device_link *link;
 	int i, ret;
 
+	sdm660_fb_hex(0xA0040050);
 	if (using_legacy_binding) {
 		ret = arm_smmu_register_legacy_master(dev, &smmu);
 
@@ -3612,7 +3649,10 @@ static int arm_smmu_add_device(struct device *dev)
 		return -ENODEV;
 	}
 
+	sdm660_fb_hex(0xA0040051);
+	sdm660_fb_hex(0xA00400C9);
 	ret = arm_smmu_power_on(smmu->pwr);
+	sdm660_fb_hex(0xA0040052);
 	if (ret)
 		goto out_free;
 
@@ -3632,6 +3672,7 @@ static int arm_smmu_add_device(struct device *dev)
 			goto out_pwr_off;
 		}
 	}
+	sdm660_fb_hex(0xA0040055);
 
 	ret = -ENOMEM;
 	cfg = kzalloc(offsetof(struct arm_smmu_master_cfg, smendx[i]),
@@ -3644,6 +3685,7 @@ static int arm_smmu_add_device(struct device *dev)
 	while (i--)
 		cfg->smendx[i] = INVALID_SMENDX;
 
+	sdm660_fb_hex(0xA0040056);
 	link = device_link_add(dev, smmu->dev, DL_FLAG_STATELESS);
 	if (!link) {
 		dev_err(dev, "error in device link creation between %s & %s\n",
@@ -3652,10 +3694,13 @@ static int arm_smmu_add_device(struct device *dev)
 		goto out_cfg_free;
 	}
 
+	sdm660_fb_hex(0xA0040057);
 	ret = arm_smmu_master_alloc_smes(dev);
 	if (ret)
 		goto out_dev_link_free;
+	sdm660_fb_hex(0xA0040053);
 	arm_smmu_power_off(smmu, smmu->pwr);
+	sdm660_fb_hex(0xA0040054);
 	return 0;
 
 out_dev_link_free:
@@ -3685,6 +3730,7 @@ static void arm_smmu_remove_device(struct device *dev)
 	if (ret < 0)
 		return;
 
+	sdm660_fb_hex(0xA00400CA);
 	if (arm_smmu_power_on(smmu->pwr)) {
 		WARN_ON(1);
 		arm_smmu_rpm_put(smmu);
@@ -4206,6 +4252,7 @@ static int arm_smmu_enable_s1_translations(struct arm_smmu_domain *smmu_domain)
 	u32 reg;
 	int ret;
 
+	sdm660_fb_hex(0xA00400CB);
 	ret = arm_smmu_power_on(smmu->pwr);
 	if (ret)
 		return ret;
@@ -4293,24 +4340,33 @@ static void arm_smmu_device_reset(struct arm_smmu_device *smmu)
 	int i;
 	u32 reg;
 
+	sdm660_fb_hex(0xA0040020);
+
 	/* clear global FSR */
 	reg = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_sGFSR);
 	arm_smmu_gr0_write(smmu, ARM_SMMU_GR0_sGFSR, reg);
+	sdm660_fb_hex(0xA0040021);
 
 	/*
 	 * Reset stream mapping groups: Initial values mark all SMRn as
 	 * invalid and all S2CRn as bypass unless overridden.
 	 */
 	if (!(smmu->options & ARM_SMMU_OPT_SKIP_INIT)) {
+		sdm660_fb_hex(0xA0040022);
 		for (i = 0; i < smmu->num_mapping_groups; ++i)
 			arm_smmu_write_sme(smmu, i);
+		sdm660_fb_hex(0xA0040023);
 
 		arm_smmu_context_bank_reset(smmu);
+		sdm660_fb_hex(0xA0040024);
+	} else {
+		sdm660_fb_hex(0xA0040025);
 	}
 
 	/* Invalidate the TLB, just in case */
 	arm_smmu_gr0_write(smmu, ARM_SMMU_GR0_TLBIALLH, QCOM_DUMMY_VAL);
 	arm_smmu_gr0_write(smmu, ARM_SMMU_GR0_TLBIALLNSNH, QCOM_DUMMY_VAL);
+	sdm660_fb_hex(0xA0040026);
 
 	reg = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_sCR0);
 
@@ -4343,13 +4399,21 @@ static void arm_smmu_device_reset(struct arm_smmu_device *smmu)
 	reg &= ~sCR0_SHCFG;
 	reg |= FIELD_PREP(sCR0_SHCFG, sCR0_SHCFG_NSH);
 
-	if (smmu->impl && smmu->impl->reset)
+	sdm660_fb_hex(0xA0040027);
+
+	if (smmu->impl && smmu->impl->reset) {
+		sdm660_fb_hex(0xA0040028);
 		smmu->impl->reset(smmu);
+		sdm660_fb_hex(0xA0040029);
+	}
 
 	/* Push the button */
+	sdm660_fb_hex(0xA004002A);
 	arm_smmu_tlb_sync_global(smmu);
+	sdm660_fb_hex(0xA004002B);
 	wmb();
 	arm_smmu_gr0_write(smmu, ARM_SMMU_GR0_sCR0, reg);
+	sdm660_fb_hex(0xA004002C);
 }
 
 static int arm_smmu_id_size_to_bits(int size)
@@ -4613,12 +4677,15 @@ static int arm_smmu_device_cfg_probe(struct arm_smmu_device *smmu)
 	bool cttw_reg, cttw_fw = smmu->features & ARM_SMMU_FEAT_COHERENT_WALK;
 	int i;
 
+	sdm660_fb_hex(0xA0060001);
 	dev_dbg(smmu->dev, "probing hardware configuration...\n");
 	dev_dbg(smmu->dev, "SMMUv%d with:\n",
 			smmu->version == ARM_SMMU_V2 ? 2 : 1);
 
 	/* ID0 */
+	sdm660_fb_hex(0xA0060002);
 	id = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_ID0);
+	sdm660_fb_hex(0xA0060003);
 
 	/* Restrict available stages based on module parameter */
 	if (force_stage == 1)
@@ -4713,7 +4780,9 @@ static int arm_smmu_device_cfg_probe(struct arm_smmu_device *smmu)
 	}
 
 	/* ID1 */
+	sdm660_fb_hex(0xA0060004);
 	id = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_ID1);
+	sdm660_fb_hex(0xA0060005);
 	smmu->pgshift = (id & ID1_PAGESIZE) ? 16 : 12;
 
 	/* Check for size mismatch of SMMU address space from mapped region */
@@ -4739,7 +4808,9 @@ static int arm_smmu_device_cfg_probe(struct arm_smmu_device *smmu)
 		return -ENOMEM;
 
 	/* ID2 */
+	sdm660_fb_hex(0xA0060006);
 	id = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_ID2);
+	sdm660_fb_hex(0xA0060007);
 	size = arm_smmu_id_size_to_bits(FIELD_GET(ID2_IAS, id));
 	smmu->ipa_size = size;
 
@@ -4801,8 +4872,10 @@ static int arm_smmu_device_cfg_probe(struct arm_smmu_device *smmu)
 		dev_dbg(smmu->dev, "\tStage-2: %lu-bit IPA -> %lu-bit PA\n",
 			smmu->ipa_size, smmu->pa_size);
 
-	if (smmu->impl && smmu->impl->cfg_probe)
+	if (smmu->impl && smmu->impl->cfg_probe) {
+		sdm660_fb_hex(0xA0060008);
 		return smmu->impl->cfg_probe(smmu);
+	}
 
 	return 0;
 }
@@ -4906,22 +4979,32 @@ static int arm_smmu_bus_init(struct iommu_ops *ops)
 {
 	int err;
 
+	sdm660_fb_hex(0xA0040030);
+
 	/* Oh, for a proper bus abstraction */
 	if (!iommu_present(&platform_bus_type)) {
+		sdm660_fb_hex(0xA0040031);
 		err = bus_set_iommu(&platform_bus_type, ops);
+		sdm660_fb_hex(0xA0040032);
 		if (err)
 			return err;
+	} else {
+		sdm660_fb_hex(0xA0040033);
 	}
 #ifdef CONFIG_ARM_AMBA
 	if (!iommu_present(&amba_bustype)) {
+		sdm660_fb_hex(0xA0040034);
 		err = bus_set_iommu(&amba_bustype, ops);
+		sdm660_fb_hex(0xA0040035);
 		if (err)
 			goto err_reset_platform_ops;
 	}
 #endif
 #ifdef CONFIG_PCI
 	if (!iommu_present(&pci_bus_type)) {
+		sdm660_fb_hex(0xA0040036);
 		err = bus_set_iommu(&pci_bus_type, ops);
+		sdm660_fb_hex(0xA0040037);
 		if (err)
 			goto err_reset_amba_ops;
 	}
@@ -4933,6 +5016,7 @@ static int arm_smmu_bus_init(struct iommu_ops *ops)
 			goto err_reset_pci_ops;
 	}
 #endif
+	sdm660_fb_hex(0xA0040038);
 	return 0;
 
 err_reset_pci_ops: __maybe_unused;
@@ -4956,6 +5040,8 @@ static int arm_smmu_device_dt_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	int num_irqs, i, err;
 	bool legacy_binding;
+
+	sdm660_fb_hex(0xA0040001);
 
 	legacy_binding = of_find_property(dev->of_node, "mmu-masters", NULL);
 	if (legacy_binding && !using_generic_binding) {
@@ -4987,6 +5073,7 @@ static int arm_smmu_device_dt_probe(struct platform_device *pdev)
 	smmu = arm_smmu_impl_init(smmu);
 	if (IS_ERR(smmu))
 		return PTR_ERR(smmu);
+	sdm660_fb_hex(0xA0040002);
 
 	idr_init(&smmu->asid_idr);
 	mutex_init(&smmu->idr_mutex);
@@ -5001,6 +5088,7 @@ static int arm_smmu_device_dt_probe(struct platform_device *pdev)
 	smmu->base = devm_ioremap_resource(dev, res);
 	if (IS_ERR(smmu->base))
 		return PTR_ERR(smmu->base);
+	sdm660_fb_hex(0xA0040003);
 	/*
 	 * The resource size should effectively match the value of SMMU_TOP;
 	 * stash that temporarily until we know PAGESIZE to validate it with.
@@ -5046,18 +5134,25 @@ static int arm_smmu_device_dt_probe(struct platform_device *pdev)
 	smmu->pwr = arm_smmu_init_power_resources(pdev);
 	if (IS_ERR(smmu->pwr))
 		return PTR_ERR(smmu->pwr);
+	sdm660_fb_hex(0xA0040004);
 
+	sdm660_fb_hex(0xA0040005);
+	sdm660_fb_hex(0xA00400CE);
 	err = arm_smmu_power_on(smmu->pwr);
 	if (err)
 		goto out_exit_power_resources;
+	sdm660_fb_hex(0xA0040006);
 
+	sdm660_fb_hex(0xA0040007);
 	err = arm_smmu_device_cfg_probe(smmu);
 	if (err)
 		goto out_power_off;
+	sdm660_fb_hex(0xA0040008);
 
 	err = arm_smmu_handoff_cbs(smmu);
 	if (err)
 		goto out_power_off;
+	sdm660_fb_hex(0xA0040009);
 
 	if (smmu->version == ARM_SMMU_V2) {
 		if (smmu->num_context_banks > smmu->num_context_irqs) {
@@ -5086,17 +5181,22 @@ static int arm_smmu_device_dt_probe(struct platform_device *pdev)
 	iommu_device_set_ops(&smmu->iommu, &arm_smmu_ops.iommu_ops);
 	iommu_device_set_fwnode(&smmu->iommu, dev->fwnode);
 
+	sdm660_fb_hex(0xA004000A);
 	err = iommu_device_register(&smmu->iommu);
 
 	if (err) {
 		dev_err(dev, "Failed to register iommu\n");
 		return err;
 	}
+	sdm660_fb_hex(0xA004000B);
 	platform_set_drvdata(pdev, smmu);
 	arm_smmu_device_reset(smmu);
 	arm_smmu_test_smr_masks(smmu);
 	arm_smmu_interrupt_selftest(smmu);
-	arm_smmu_power_off(smmu, smmu->pwr);
+	sdm660_fb_hex(0xA004000C);
+	if (!IS_ENABLED(CONFIG_ARM_SMMU_POWER_ALWAYS_ON))
+		arm_smmu_power_off(smmu, smmu->pwr);
+	sdm660_fb_hex(0xA004000D);
 
 	/*
 	 * On GKI, we use the upstream implementation of the IOMMU page table
@@ -5117,27 +5217,34 @@ static int arm_smmu_device_dt_probe(struct platform_device *pdev)
 	 * power resources, by always keeping them on.
 	 *
 	 */
-	if (IS_ENABLED(CONFIG_ARM_SMMU_POWER_ALWAYS_ON))
-		arm_smmu_power_on(smmu->pwr);
+	/*
+	 * When ARM_SMMU_POWER_ALWAYS_ON is set the probe keeps the initial
+	 * vote above, so the block never loses the bootloader configuration
+	 * that qcom,skip-init relies on.
+	 */
 
 	/*
-	 * We want to avoid touching dev->power.lock in fastpaths unless
-	 * it's really going to do something useful - pm_runtime_enabled()
-	 * can serve as an ideal proxy for that decision. So, conditionally
-	 * enable pm_runtime.
+	 * Keep runtime PM disabled for this SMMU, matching the CAF SDM660
+	 * driver. Runtime suspend of the GPU power domain from the probe
+	 * completion path deadlocks the boot CPU here; the driver manages
+	 * its own power resources explicitly via arm_smmu_power_on/off().
 	 */
-	if (dev->pm_domain) {
-		pm_runtime_set_active(dev);
-		pm_runtime_enable(dev);
-	}
 
 	/*
 	 * For ACPI and generic DT bindings, an SMMU will be probed before
 	 * any device which might need it, so we want the bus ops in place
 	 * ready to handle default domain setup as soon as any SMMU exists.
 	 */
-	if (!using_legacy_binding)
-		return arm_smmu_bus_init(&arm_smmu_ops.iommu_ops);
+	sdm660_fb_hex(0xA004000E);
+	if (!using_legacy_binding) {
+		int bus_ret = arm_smmu_bus_init(&arm_smmu_ops.iommu_ops);
+
+		if (bus_ret)
+			sdm660_fb_hex(0xA004001F);
+		else
+			sdm660_fb_hex(0xA004000F);
+		return bus_ret;
+	}
 
 	return 0;
 
@@ -5157,6 +5264,7 @@ static int arm_smmu_device_remove(struct platform_device *pdev)
 	if (!smmu)
 		return -ENODEV;
 
+	sdm660_fb_hex(0xA00400CC);
 	if (arm_smmu_power_on(smmu->pwr))
 		return -EINVAL;
 
@@ -5193,6 +5301,7 @@ static int __maybe_unused arm_smmu_runtime_resume(struct device *dev)
 	if (ret)
 		return ret;
 
+	sdm660_fb_hex(0xA00400CD);
 	ret = arm_smmu_power_on(smmu->pwr);
 	if (ret)
 		return ret;

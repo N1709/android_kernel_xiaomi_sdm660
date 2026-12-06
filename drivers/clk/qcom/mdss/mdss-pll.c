@@ -218,6 +218,7 @@ static int mdss_pll_probe(struct platform_device *pdev)
 		goto error;
 	}
 	platform_set_drvdata(pdev, pll_res);
+	pll_res->dev = &pdev->dev;
 
 	rc = of_property_read_u32(pdev->dev.of_node, "cell-index",
 			&pll_res->index);

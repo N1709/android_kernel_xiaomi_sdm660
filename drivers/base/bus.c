@@ -10,6 +10,7 @@
 
 #include <linux/async.h>
 #include <linux/device.h>
+#include <linux/sdm660_fb.h>
 #include <linux/module.h>
 #include <linux/errno.h>
 #include <linux/slab.h>
@@ -485,17 +486,21 @@ void bus_probe_device(struct device *dev)
 	struct bus_type *bus = dev->bus;
 	struct subsys_interface *sif;
 
+	sdm660_fb_hex(0xA00A0033);
 	if (!bus)
 		return;
 
 	if (bus->p->drivers_autoprobe)
 		device_initial_probe(dev);
+	sdm660_fb_hex(0xA00A0034);
 
 	mutex_lock(&bus->p->mutex);
+	sdm660_fb_hex(0xA00A0035);
 	list_for_each_entry(sif, &bus->p->interfaces, node)
 		if (sif->add_dev)
 			sif->add_dev(dev, sif);
 	mutex_unlock(&bus->p->mutex);
+	sdm660_fb_hex(0xA00A0037);
 }
 
 /**

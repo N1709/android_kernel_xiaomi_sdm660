@@ -99,64 +99,29 @@ static const struct clk_parent_data gpucc_parent_data_1[] = {
 };
 
 /*
- * Frequencies and PLL configuration
- * The PLL source would be doing ping-pong between
- * GPU-PLL0 and GPU-PLL1.
- *  ====================================================
- *  | F         | PLL SRC Freq | PLL postdiv | RCG Div |
- *  ====================================================
- *  | 160000000 | 640000000    |    1        |    4    |
- *  | 266000000 | 532000000    |    1        |    2    |
- *  | 370000000 | 740000000    |    1        |    2    |
- *  | 465000000 | 930000000    |    1        |    2    |
- *  | 588000000 | 1176000000   |    1        |    2    |
- *  | 647000000 | 1294000000   |    1        |    2    |
- *  | 700000000 | 1400000000   |    1        |    2    |
- *  | 750000000 | 1500000000   |    1        |    2    |
- *  ====================================================
-*/
-
-static const struct freq_tbl ftbl_gfx3d_clk_src_660[] = {
-	F( 19200000, 0,  1, 0, 0),
-	F(160000000, 0,  4, 0, 0),
-	F(266000000, 0,  2, 0, 0),
-	F(370000000, 0,  2, 0, 0),
-	F(430000000, 0,  2, 0, 0),
-	F(465000000, 0,  2, 0, 0),
-	F(585000000, 0,  2, 0, 0),
-	F(588000000, 0,  2, 0, 0),
-	F(647000000, 0,  2, 0, 0),
-	F(700000000, 0,  2, 0, 0),
-	F(750000000, 0,  2, 0, 0),
-	{ }
-};
-
-static const struct freq_tbl ftbl_gfx3d_clk_src_630[] = {
-	F( 19200000, 0,  1, 0, 0),
-	F(160000000, 0,  4, 0, 0),
-	F(240000000, 0,  2, 0, 0),
-	F(370000000, 0,  2, 0, 0),
-	F(465000000, 0,  2, 0, 0),
-	F(588000000, 0,  2, 0, 0),
-	F(647000000, 0,  2, 0, 0),
-	F(648000000, 0,  2, 0, 0),
-	F(700000000, 0,  2, 0, 0),
-	F(775000000, 0,  2, 0, 0),
-	{ }
-};
-
-static struct clk_rcg2 gfx3d_clk_src = {
-	.cmd_rcgr = 0x1070,
-	.mnd_width = 0,
-	.hid_width = 5,
-	.parent_map = gpucc_parent_map_1,
-	.freq_tbl = ftbl_gfx3d_clk_src_660,
-	.clkr.hw.init = &(struct clk_init_data){
-		.name = "gfx3d_clk_src",
-		.parent_data = gpucc_parent_data_1,
-		.num_parents = ARRAY_SIZE(gpucc_parent_data_1),
-		.ops = &clk_gfx3d_ops,
-		.flags = CLK_SET_RATE_PARENT | CLK_OPS_PARENT_ENABLE,
+ * The GFX3D RCG muxes between GPU PLL0 and GPU PLL1 and divides the
+ * selected PLL by two.  clk_gfx3d_determine_rate() programs the selected
+ * PLL to twice the requested frequency.
+ */
+static struct clk_rcg2_gfx3d gfx3d_clk_src = {
+	.div = 2,
+	.rcg = {
+		.cmd_rcgr = 0x1070,
+		.mnd_width = 0,
+		.hid_width = 5,
+		.parent_map = gpucc_parent_map_1,
+		.clkr.hw.init = &(struct clk_init_data){
+			.name = "gfx3d_clk_src",
+			.parent_data = gpucc_parent_data_1,
+			.num_parents = ARRAY_SIZE(gpucc_parent_data_1),
+			.ops = &clk_gfx3d_ops,
+			.flags = CLK_SET_RATE_PARENT | CLK_OPS_PARENT_ENABLE,
+		},
+	},
+	.hws = (struct clk_hw*[]){
+		&gpucc_cxo_clk.clkr.hw,
+		&gpu_pll0_pll_out_main.clkr.hw,
+		&gpu_pll1_pll_out_main.clkr.hw,
 	},
 };
 
@@ -171,7 +136,7 @@ static struct clk_branch gpucc_gfx3d_clk = {
 		.hw.init = &(struct clk_init_data){
 			.name = "gpucc_gfx3d_clk",
 			.parent_hws = (const struct clk_hw*[]){
-				&gfx3d_clk_src.clkr.hw,
+				&gfx3d_clk_src.rcg.clkr.hw,
 			},
 			.num_parents = 1,
 			.ops = &clk_branch2_ops,
@@ -308,7 +273,7 @@ static struct clk_regmap *gpucc_sdm660_clocks[] = {
 	[GPUCC_CXO_CLK] = &gpucc_cxo_clk.clkr,
 	[GPU_PLL0_PLL] = &gpu_pll0_pll_out_main.clkr,
 	[GPU_PLL1_PLL] = &gpu_pll1_pll_out_main.clkr,
-	[GFX3D_CLK_SRC] = &gfx3d_clk_src.clkr,
+	[GFX3D_CLK_SRC] = &gfx3d_clk_src.rcg.clkr,
 	[RBCPR_CLK_SRC] = &rbcpr_clk_src.clkr,
 	[RBBMTIMER_CLK_SRC] = &rbbmtimer_clk_src.clkr,
 	[GPUCC_RBCPR_CLK] = &gpucc_rbcpr_clk.clkr,
@@ -361,10 +326,6 @@ static int gpucc_sdm660_probe(struct platform_device *pdev)
 		.l = 0x29,
 		.alpha_hi = 0xaa,
 	};
-
-	/* SDM630 uses slightly different frequency table */
-	if (of_device_is_compatible(pdev->dev.of_node, "qcom,gpucc-sdm630"))
-		gfx3d_clk_src.freq_tbl = ftbl_gfx3d_clk_src_630;
 
 	regmap = qcom_cc_map(pdev, &gpucc_sdm660_desc);
 	if (IS_ERR(regmap))

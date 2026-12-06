@@ -23,6 +23,7 @@
 #include <linux/pm_domain.h>
 #include <linux/idr.h>
 #include <linux/acpi.h>
+#include <linux/sdm660_fb.h>
 #include <linux/clk/clk-conf.h>
 #include <linux/limits.h>
 #include <linux/property.h>
@@ -684,10 +685,14 @@ static int platform_drv_probe(struct device *_dev)
 
 	if (drv->probe) {
 		ret = drv->probe(dev);
-		if (ret)
+		sdm660_fb_hex(0xA00A0001);
+		if (ret) {
 			dev_pm_domain_detach(_dev, true);
+			sdm660_fb_hex(0xA00A0002);
+		}
 	}
 
+	sdm660_fb_hex(0xA00A0003);
 out:
 	if (drv->prevent_deferred_probe && ret == -EPROBE_DEFER) {
 		dev_warn(_dev, "probe deferral not supported\n");

@@ -5,6 +5,7 @@
  */
 
 #include <linux/bitfield.h>
+#include <linux/sdm660_fb.h>
 #include <linux/compat.h>
 #include <linux/io.h>
 #include <linux/iommu.h>
@@ -2319,8 +2320,12 @@ static int kgsl_iommu_probe_child(struct kgsl_device *device,
 	struct device_node *phandle;
 	int ret;
 
-	if (!node)
+	sdm660_fb_hex(0xA0030010);
+	if (!node) {
+		sdm660_fb_hex(0xA0030014);
 		return -ENOENT;
+	}
+	sdm660_fb_hex(0xA0030011);
 
 	pdev = of_find_device_by_node(node);
 
@@ -2336,7 +2341,9 @@ static int kgsl_iommu_probe_child(struct kgsl_device *device,
 
 	of_node_put(phandle);
 
+	sdm660_fb_hex(0xA0030012);
 	ret = of_dma_configure(&pdev->dev, node, true);
+	sdm660_fb_hex(0xA0030013);
 
 	of_node_put(node);
 	return ret;
@@ -2425,9 +2432,12 @@ int kgsl_iommu_probe(struct kgsl_device *device)
 	struct kgsl_mmu *mmu = &device->mmu;
 	struct device_node *node;
 
+	sdm660_fb_hex(0xA0030001);
+
 	node = of_find_compatible_node(NULL, NULL, "qcom,kgsl-smmu-v2");
 	if (!node)
 		return -ENODEV;
+	sdm660_fb_hex(0xA0030002);
 
 	/* Create a kmem cache for the pagetable address objects */
 	if (!addr_entry_cache) {
@@ -2452,6 +2462,7 @@ int kgsl_iommu_probe(struct kgsl_device *device)
 		ret = -ENOMEM;
 		goto err;
 	}
+	sdm660_fb_hex(0xA0030003);
 
 	pdev = of_find_device_by_node(node);
 	iommu->pdev = pdev;
@@ -2488,6 +2499,7 @@ int kgsl_iommu_probe(struct kgsl_device *device)
 
 		iommu->clks[iommu->num_clks++] = c;
 	}
+	sdm660_fb_hex(0xA0030004);
 
 	/*
 	 * Get the CX regulator if it is available.  Keep all devres allocations
@@ -2496,6 +2508,7 @@ int kgsl_iommu_probe(struct kgsl_device *device)
 	 * ("Resources present before probing") and KGSL then defers forever.
 	 */
 	iommu->cx_gdsc = devm_regulator_get(&device->pdev->dev, "vddcx");
+	sdm660_fb_hex(0xA0030005);
 
 	set_bit(KGSL_MMU_PAGED, &mmu->features);
 
@@ -2506,15 +2519,19 @@ int kgsl_iommu_probe(struct kgsl_device *device)
 		set_bit(KGSL_MMU_GLOBAL_PAGETABLE, &mmu->features);
 
 	/* Fill out the rest of the devices in the node */
+	sdm660_fb_hex(0xA0030006);
 	of_platform_populate(node, NULL, NULL, &pdev->dev);
+	sdm660_fb_hex(0xA0030007);
 
 	/* Probe the default pagetable */
+	sdm660_fb_hex(0xA0030008);
 	ret = iommu_probe_user_context(device, node);
 	if (ret) {
 		of_platform_depopulate(&pdev->dev);
 		platform_device_put(pdev);
 		goto err;
 	}
+	sdm660_fb_hex(0xA0030009);
 
 	/* Probe LPAC (this is optional) */
 	iommu_probe_lpac_context(device, node);

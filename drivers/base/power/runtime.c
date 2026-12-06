@@ -10,6 +10,7 @@
 #include <linux/hrtimer.h>
 #include <linux/export.h>
 #include <linux/pm_runtime.h>
+#include <linux/sdm660_fb.h>
 #include <linux/pm_wakeirq.h>
 #include <trace/events/rpm.h>
 
@@ -1056,9 +1057,13 @@ int __pm_runtime_idle(struct device *dev, int rpmflags)
 
 	might_sleep_if(!(rpmflags & RPM_ASYNC) && !dev->power.irq_safe);
 
+	sdm660_fb_hex(0xA00B0001);
 	spin_lock_irqsave(&dev->power.lock, flags);
+	sdm660_fb_hex(0xA00B0002);
 	retval = rpm_idle(dev, rpmflags);
+	sdm660_fb_hex(0xA00B0003);
 	spin_unlock_irqrestore(&dev->power.lock, flags);
+	sdm660_fb_hex(0xA00B0004);
 
 	return retval;
 }

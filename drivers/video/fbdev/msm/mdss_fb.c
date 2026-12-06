@@ -17,6 +17,7 @@
 #include <linux/dma-buf.h>
 #include <linux/fb.h>
 #include <linux/init.h>
+#include <linux/io.h>
 #include <linux/ioport.h>
 #include <linux/kernel.h>
 #include <linux/memory.h>
@@ -29,6 +30,7 @@
 #include <linux/of_platform.h>
 #include <linux/proc_fs.h>
 #include <linux/pm_runtime.h>
+#include <linux/sdm660_fb.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
@@ -1454,16 +1456,23 @@ static int mdss_fb_probe(struct platform_device *pdev)
 	}
 	mdss_fb_init_fps_info(mfd);
 
+	sdm660_fb_hex(0x6401);
 	rc = mdss_fb_register(mfd);
-	if (rc)
+	if (rc) {
+		sdm660_fb_hex(0x64e1);
 		return rc;
+	}
+	sdm660_fb_hex(0x6402);
 
 	mdss_fb_create_sysfs(mfd);
 	if (mfd->mdp.init_sysfs_fnc) {
 		rc = mfd->mdp.init_sysfs_fnc(mfd);
-		if (rc)
+		if (rc) {
+			sdm660_fb_hex(0x64e2);
 			pr_err("init_sysfs_fnc failed, ret=%d\n", rc);
+		}
 	}
+	sdm660_fb_hex(0x6403);
 	mdss_fb_send_panel_event(mfd, MDSS_EVENT_FB_REGISTERED, fbi);
 
 	rc = pm_runtime_set_active(mfd->fbi->dev);
@@ -1544,6 +1553,7 @@ static int mdss_fb_probe(struct platform_device *pdev)
 	}
 #endif
 
+	sdm660_fb_hex(0x6404);
 	return rc;
 }
 
@@ -2657,6 +2667,48 @@ static struct fb_ops mdss_fb_ops = {
 	.fb_mmap = mdss_fb_mmap,
 };
 
+/*
+ * Bring-up: make the primary framebuffer alias the bootloader splash
+ * buffer.  The display engine keeps scanning that buffer out, so whatever
+ * fbcon draws here is actually visible without waiting for an MDP commit.
+ */
+static int mdss_fb_use_splash_mem(struct msm_fb_data_type *mfd)
+{
+	struct device_node *np;
+	struct resource res;
+	size_t need;
+	void __iomem *virt;
+
+	np = of_parse_phandle(mfd->pdev->dev.of_node,
+			"linux,contiguous-region", 0);
+	if (!np)
+		return -ENODEV;
+
+	if (of_address_to_resource(np, 0, &res)) {
+		of_node_put(np);
+		return -EINVAL;
+	}
+	of_node_put(np);
+
+	need = PAGE_ALIGN(mfd->fbi->fix.line_length *
+			  mfd->fbi->var.yres_virtual);
+	if (resource_size(&res) < need)
+		return -ENOMEM;
+
+	virt = ioremap_wc(res.start, need);
+	if (!virt)
+		return -ENOMEM;
+
+	mfd->fbi->screen_base = virt;
+	mfd->fbi->fix.smem_start = res.start;
+	mfd->fbi->fix.smem_len = need;
+	mfd->iova = res.start;
+
+	pr_info("fb%d using bootloader splash at %pa (%zu bytes)\n",
+		mfd->index, &res.start, need);
+	return 0;
+}
+
 static int mdss_fb_alloc_fbmem_iommu(struct msm_fb_data_type *mfd, int dom)
 {
 	void *virt = NULL;
@@ -2722,6 +2774,8 @@ static int mdss_fb_alloc_fbmem_iommu(struct msm_fb_data_type *mfd, int dom)
 
 static int mdss_fb_alloc_fbmem(struct msm_fb_data_type *mfd)
 {
+	if (mfd->index == 0 && !mdss_fb_use_splash_mem(mfd))
+		return 0;
 
 	if (mfd->mdp.fb_mem_alloc_fnc) {
 		return mfd->mdp.fb_mem_alloc_fnc(mfd);
@@ -3011,15 +3065,18 @@ static int mdss_fb_open(struct fb_info *info, int user)
 				mfd->index);
 	}
 
+	sdm660_fb_hex(0x6500);
 	if (!mfd->ref_cnt) {
 		result = mdss_fb_blank_sub(FB_BLANK_UNBLANK, info,
 					   mfd->op_enable);
 		if (result) {
+			sdm660_fb_hex(0x65e1);
 			pr_err("can't turn on fb%d! rc=%d\n", mfd->index,
 				result);
 			goto blank_error;
 		}
 	}
+	sdm660_fb_hex(0x6501);
 
 	mfd->ref_cnt++;
 	pr_debug("mfd refcount:%d file:%pK\n", mfd->ref_cnt, file_info->file);

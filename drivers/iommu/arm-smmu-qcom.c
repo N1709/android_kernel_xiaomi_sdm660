@@ -10,6 +10,7 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/sdm660_fb.h>
 #include <linux/qcom_scm.h>
 #include <linux/slab.h>
 #include <linux/workqueue.h>
@@ -216,11 +217,16 @@ static int qsmmuv2_device_reset(struct arm_smmu_device *smmu)
 	struct arm_smmu_impl_def_reg *regs = data->impl_def_attach_registers;
 	u32 i;
 
+	sdm660_fb_hex(0xA0040041);
+
 	/* Program implementation defined registers */
 	qsmmuv2_halt(smmu);
+	sdm660_fb_hex(0xA0040042);
 	for (i = 0; i < data->num_impl_def_attach_registers; ++i)
 		arm_smmu_gr0_write(smmu, regs[i].offset, regs[i].value);
+	sdm660_fb_hex(0xA0040043);
 	qsmmuv2_resume(smmu);
+	sdm660_fb_hex(0xA0040044);
 
 	return 0;
 }

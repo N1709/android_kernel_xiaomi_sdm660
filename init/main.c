@@ -18,6 +18,7 @@
 #include <linux/proc_fs.h>
 #include <linux/binfmts.h>
 #include <linux/kernel.h>
+#include <linux/kmsg_dump.h>
 #include <linux/syscalls.h>
 #include <linux/stackprotector.h>
 #include <linux/string.h>
@@ -934,7 +935,6 @@ int __init_or_module do_one_initcall(initcall_t fn)
 	int ret;
 
 	sdm660_last_initcall = (unsigned long)fn - (unsigned long)_text;
-	sdm660_fb_hex(sdm660_last_initcall);
 
 	if (initcall_blacklisted(fn))
 		return -EPERM;
@@ -1114,14 +1114,17 @@ static int __ref kernel_init(void *unused)
 	int ret;
 
 	kernel_init_freeable();
-	sdm660_fb_stage(2, 0x00ff00);
+	/* diagnostic: keep fbcon visible */
 	sdm660_fb_hex(sdm660_last_initcall);
+	sdm660_fb_hex_at(12, 1880, 0xc0de0003);
 	/* need to finish all async __init code before freeing the memory */
 	async_synchronize_full();
+	sdm660_fb_hex_at(12, 1880, 0xc0de0004);
 	kprobe_free_init_mem();
 	ftrace_free_init_mem();
 	free_initmem();
 	mark_readonly();
+	sdm660_fb_hex_at(12, 1880, 0xc0de0005);
 
 	/*
 	 * Kernel mappings are now finalized - update the userspace page-table
@@ -1133,6 +1136,8 @@ static int __ref kernel_init(void *unused)
 	numa_default_policy();
 
 	rcu_end_inkernel_boot();
+	sdm660_fb_hex_at(12, 1880, 0xc0de0006);
+	kmsg_dump(KMSG_DUMP_OOPS);
 
 #ifdef CONFIG_QGKI_MSM_BOOT_TIME_MARKER
 	place_marker("M - DRIVER Kernel Boot Done");
@@ -1142,6 +1147,7 @@ static int __ref kernel_init(void *unused)
 		ret = run_init_process(ramdisk_execute_command);
 		if (!ret)
 			return 0;
+		sdm660_fb_hex_at(12, 1880, 0xc0de0007);
 		pr_err("Failed to execute %s (error %d)\n",
 		       ramdisk_execute_command, ret);
 	}
@@ -1165,6 +1171,7 @@ static int __ref kernel_init(void *unused)
 	    !try_to_run_init_process("/bin/sh"))
 		return 0;
 
+	sdm660_fb_hex_at(12, 1880, 0xc0de0008);
 	panic("No working init found.  Try passing init= option to kernel. "
 	      "See Linux Documentation/admin-guide/init.rst for guidance.");
 }
@@ -1180,7 +1187,9 @@ static noinline void __init kernel_init_freeable(void)
 	gfp_allowed_mask = __GFP_BITS_MASK;
 
 	/* Paint the continuous splash before the first initcall runs. */
-	sdm660_fb_stage(1, 0x0000ff);
+	/* Custom splash label: Mi660, centred near the bottom. */
+	sdm660_fb_text_center(1992, "Mi660-5.4", 3, 0x000000);
+	sdm660_fb_text_center(1990, "Mi660-5.4", 3, 0xffffff);
 
 	/*
 	 * init can allocate pages on any node

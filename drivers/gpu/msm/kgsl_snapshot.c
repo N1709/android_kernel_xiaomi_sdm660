@@ -1298,8 +1298,9 @@ void kgsl_device_snapshot_probe(struct kgsl_device *device, u32 size)
 
 	WARN_ON(sysfs_create_bin_file(&device->snapshot_kobj, &snapshot_attr));
 	WARN_ON(sysfs_create_files(&device->snapshot_kobj, snapshot_attrs));
-	atomic_notifier_chain_register(&panic_notifier_list,
-			&device->panic_nb);
+	/* boot-96 diag: skip KGSL panic snapshot so init-exit stays visible */
+	/* atomic_notifier_chain_register(&panic_notifier_list,
+			&device->panic_nb); */
 }
 
 /**
