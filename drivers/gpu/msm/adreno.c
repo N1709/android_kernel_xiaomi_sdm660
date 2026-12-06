@@ -2187,6 +2187,7 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	if (status)
 		goto error_pwr_off;
 	pr_info("K57 start: aware ok\n");
+	sdm660_fb_hex(0xA0580008);
 
 	/* Set any stale active contexts to NULL */
 	adreno_set_active_ctxs_null(adreno_dev);
@@ -2201,10 +2202,12 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	adreno_ringbuffer_set_global(adreno_dev, 0);
 
 	pr_info("K57 start: mmu begin\n");
+	sdm660_fb_hex(0xA0580009);
 	status = kgsl_mmu_start(device);
 	if (status)
 		goto error_pwr_off;
 	pr_info("K57 start: mmu ok\n");
+	sdm660_fb_hex(0xA058000A);
 
 	adreno_get_bus_counters(adreno_dev);
 
@@ -2214,15 +2217,18 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	adreno_perfcounter_restore(adreno_dev);
 
 	pr_info("K57 start: gpudev start begin\n");
+	sdm660_fb_hex(0xA058000B);
 	/* Start the GPU */
 	gpudev->start(adreno_dev);
 	pr_info("K57 start: gpudev start ok\n");
+	sdm660_fb_hex(0xA058000C);
 
 	/* Re-initialize the coresight registers if applicable */
 	adreno_coresight_start(adreno_dev);
 
 	adreno_irqctrl(adreno_dev, 1);
 	pr_info("K57 start: irq on\n");
+	sdm660_fb_hex(0xA058000D);
 
 	adreno_perfcounter_start(adreno_dev);
 
@@ -2234,6 +2240,7 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	if (status)
 		goto error_pwr_off;
 	pr_info("K57 start: rb ok\n");
+	sdm660_fb_hex(0xA058000E);
 
 	/*
 	 * At this point it is safe to assume that we recovered. Setting

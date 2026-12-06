@@ -20,6 +20,7 @@
 #include <linux/of.h>
 #include <linux/of_fdt.h>
 #include <linux/pm_runtime.h>
+#include <linux/pm_domain.h>
 #include <linux/security.h>
 #include <linux/sort.h>
 #include <soc/qcom/boot_stats.h>
@@ -1215,6 +1216,49 @@ static int kgsl_release(struct inode *inodep, struct file *filep)
 	return result;
 }
 
+static struct device *kgsl_gpu_pd[2];
+
+/*
+ * whyred: the GPU node has two power-domains (rpmpd VDDMX and gpucc
+ * GPU_GX_GDSC).  The platform bus refuses to attach more than one genpd
+ * per device, so neither is ever powered and the first GPU register
+ * access hangs the SoC.  Attach both explicitly and keep them on.
+ */
+static int kgsl_attach_gpu_pds(struct kgsl_device *device)
+{
+	struct platform_device *pdev = device->pdev;
+	int i, ret;
+
+	for (i = 0; i < 2; i++) {
+		if (!kgsl_gpu_pd[i]) {
+			kgsl_gpu_pd[i] = dev_pm_domain_attach_by_id(&pdev->dev, i);
+			if (IS_ERR(kgsl_gpu_pd[i])) {
+				ret = PTR_ERR(kgsl_gpu_pd[i]);
+				kgsl_gpu_pd[i] = NULL;
+				pr_info("K58 pd%d attach err=%d\n", i, ret);
+				if (i == 1)
+					return ret;
+				continue;
+			}
+			if (!kgsl_gpu_pd[i]) {
+				pr_info("K58 pd%d none\n", i);
+				if (i == 1)
+					return -ENODEV;
+				continue;
+			}
+			pr_info("K58 pd%d attach ok\n", i);
+			sdm660_fb_hex(i == 0 ? 0xA0580003 : 0xA0580004);
+		}
+		ret = pm_runtime_get_sync(kgsl_gpu_pd[i]);
+		pr_info("K58 pd%d get=%d\n", i, ret);
+		if (ret >= 0)
+			sdm660_fb_hex(i == 0 ? 0xA0580005 : 0xA0580006);
+		if (ret < 0 && i == 1)
+			return ret;
+	}
+	return 0;
+}
+
 static int kgsl_open_device(struct kgsl_device *device)
 {
 	int result = 0;
@@ -1239,6 +1283,7 @@ static int kgsl_open(struct inode *inodep, struct file *filep)
 	unsigned int minor = iminor(inodep);
 
 	device = kgsl_get_minor(minor);
+	sdm660_fb_hex(0xA0580001);
 	if (device == NULL) {
 		pr_err("kgsl: No device found\n");
 		return -ENODEV;
@@ -1254,6 +1299,15 @@ static int kgsl_open(struct inode *inodep, struct file *filep)
 	}
 	result = 0;
 	pr_info("K57 open: pm_get ok\n");
+	sdm660_fb_hex(0xA0580002);
+
+	result = kgsl_attach_gpu_pds(device);
+	if (result) {
+		pr_info("K58 open: pd attach failed=%d\n", result);
+		pm_runtime_put(&device->pdev->dev);
+		return result;
+	}
+	pr_info("K58 open: pd attach done\n");
 
 	dev_priv = device->ftbl->device_private_create();
 	if (dev_priv == NULL) {
@@ -1265,10 +1319,12 @@ static int kgsl_open(struct inode *inodep, struct file *filep)
 	filep->private_data = dev_priv;
 
 	pr_info("K57 open: open_device begin\n");
+	sdm660_fb_hex(0xA0580007);
 	result = kgsl_open_device(device);
 	if (result)
 		goto err;
 	pr_info("K57 open: open_device ok\n");
+	sdm660_fb_hex(0xA058000F);
 
 	pr_info("K57 open: process_open ok\n");
 	/*
@@ -4576,6 +4632,13 @@ int kgsl_device_platform_probe(struct kgsl_device *device)
 	kgsl_pwrctrl_init_sysfs(device);
 
 	sdm660_fb_hex(0xA002000A);
+	sdm660_fb_hex(0xA002000B);
+	{
+		int pdret = kgsl_attach_gpu_pds(device);
+
+		pr_info("K60 probe pd=%d\n", pdret);
+		sdm660_fb_hex(pdret ? 0xA06000FF : 0xA060000F);
+	}
 	return 0;
 
 error_pwrctrl_close:
