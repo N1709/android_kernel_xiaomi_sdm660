@@ -232,36 +232,6 @@ static struct clk_branch gpucc_rbcpr_clk = {
 	},
 };
 
-static struct gdsc gpu_cx_gdsc = {
-	.gdscr = 0x1004,
-	.gds_hw_ctrl = 0x1008,
-	.pd = {
-		.name = "gpu_cx",
-	},
-	.pwrsts = PWRSTS_OFF_ON,
-	.flags = VOTABLE,
-};
-
-static struct gdsc gpu_gx_gdsc = {
-	.gdscr = 0x1094,
-	.clamp_io_ctrl = 0x130,
-	.resets = (unsigned int []){ GPU_GX_BCR },
-	.reset_count = 1,
-	.cxcs = (unsigned int []){ 0x1098 },
-	.cxc_count = 1,
-	.pd = {
-		.name = "gpu_gx",
-	},
-	.parent = &gpu_cx_gdsc.pd,
-	.pwrsts = PWRSTS_OFF | PWRSTS_ON | PWRSTS_RET,
-	.flags = CLAMP_IO | SW_RESET | AON_RESET | NO_RET_PERIPH,
-};
-
-static struct gdsc *gpucc_sdm660_gdscs[] = {
-	[GPU_CX_GDSC] = &gpu_cx_gdsc,
-	[GPU_GX_GDSC] = &gpu_gx_gdsc,
-};
-
 static const struct qcom_reset_map gpucc_sdm660_resets[] = {
 	[GPU_CX_BCR] = { 0x1000 },
 	[RBCPR_BCR] = { 0x1050 },
@@ -295,8 +265,6 @@ static const struct qcom_cc_desc gpucc_sdm660_desc = {
 	.num_clks = ARRAY_SIZE(gpucc_sdm660_clocks),
 	.resets = gpucc_sdm660_resets,
 	.num_resets = ARRAY_SIZE(gpucc_sdm660_resets),
-	.gdscs = gpucc_sdm660_gdscs,
-	.num_gdscs = ARRAY_SIZE(gpucc_sdm660_gdscs),
 };
 
 static const struct of_device_id gpucc_sdm660_match_table[] = {

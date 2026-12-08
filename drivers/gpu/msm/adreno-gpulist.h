@@ -586,8 +586,12 @@ static const struct adreno_reglist a512_hwcg_regs[] = {
 static const struct adreno_a5xx_core adreno_gpu_core_a512 = {
 	.base = {
 		DEFINE_ADRENO_REV(ADRENO_REV_A512, 5, 1, 2, ANY_ID),
+		/*
+		 * whyred: GX is powered off in SLUMBER, so CPZ state is not
+		 * retained. Force the SCM zap resume path on every start.
+		 */
 		.features = ADRENO_PREEMPTION |
-			ADRENO_CONTENT_PROTECTION | ADRENO_CPZ_RETENTION,
+			ADRENO_CONTENT_PROTECTION,
 		.gpudev = &adreno_a5xx_gpudev,
 		.perfcounters = &adreno_a5xx_perfcounters,
 		.gmem_size = (SZ_256K + SZ_16K),
@@ -605,8 +609,12 @@ static const struct adreno_a5xx_core adreno_gpu_core_a512 = {
 static const struct adreno_a5xx_core adreno_gpu_core_a509 = {
 	.base = {
 		DEFINE_ADRENO_REV(ADRENO_REV_A509, 5, 0, 9, ANY_ID),
+		/*
+		 * whyred: GX is powered off in SLUMBER, so CPZ state is not
+		 * retained. Force the SCM zap resume path on every start.
+		 */
 		.features = ADRENO_PREEMPTION |
-			ADRENO_CONTENT_PROTECTION | ADRENO_CPZ_RETENTION,
+			ADRENO_CONTENT_PROTECTION,
 		.gpudev = &adreno_a5xx_gpudev,
 		.perfcounters = &adreno_a5xx_perfcounters,
 		.gmem_size = (SZ_256K + SZ_16K),
@@ -618,6 +626,8 @@ static const struct adreno_a5xx_core adreno_gpu_core_a509 = {
 	.zap_name = "a512_zap",
 	.hwcg = a512_hwcg_regs,
 	.hwcg_count = ARRAY_SIZE(a512_hwcg_regs),
+	.vbif = a540_vbif_regs,
+	.vbif_count = ARRAY_SIZE(a540_vbif_regs),
 	.highest_bank_bit = 14,
 };
 

@@ -1456,6 +1456,29 @@ static int mdss_fb_probe(struct platform_device *pdev)
 	}
 	mdss_fb_init_fps_info(mfd);
 
+	mfd->mdp_sync_pt_data.fence_name = "mdp-fence";
+	if (mfd->mdp_sync_pt_data.timeline == NULL) {
+		char timeline_name[32];
+
+		snprintf(timeline_name, sizeof(timeline_name),
+			"mdss_fb_%d", mfd->index);
+		 mfd->mdp_sync_pt_data.timeline =
+				mdss_create_timeline(timeline_name);
+		if (mfd->mdp_sync_pt_data.timeline == NULL) {
+			pr_err("cannot create release fence time line\n");
+			return -ENOMEM;
+		}
+		mfd->mdp_sync_pt_data.notifier.notifier_call =
+			__mdss_fb_sync_buf_done_callback;
+
+		/* Initialize CWB notifier callback */
+		mdp5_data = mfd_to_mdp5_data(mfd);
+		if (test_bit(MDSS_CAPS_CWB_SUPPORTED,
+					mdp5_data->mdata->mdss_caps_map))
+			mdp5_data->cwb.cwb_sync_pt_data.notifier.notifier_call =
+				__mdss_fb_sync_buf_done_callback;
+	}
+
 	sdm660_fb_hex(0x6401);
 	rc = mdss_fb_register(mfd);
 	if (rc) {
@@ -1489,29 +1512,6 @@ static int mdss_fb_probe(struct platform_device *pdev)
 	}
 
 	mdss_fb_init_panel_modes(mfd, pdata);
-
-	mfd->mdp_sync_pt_data.fence_name = "mdp-fence";
-	if (mfd->mdp_sync_pt_data.timeline == NULL) {
-		char timeline_name[32];
-
-		snprintf(timeline_name, sizeof(timeline_name),
-			"mdss_fb_%d", mfd->index);
-		 mfd->mdp_sync_pt_data.timeline =
-				mdss_create_timeline(timeline_name);
-		if (mfd->mdp_sync_pt_data.timeline == NULL) {
-			pr_err("cannot create release fence time line\n");
-			return -ENOMEM;
-		}
-		mfd->mdp_sync_pt_data.notifier.notifier_call =
-			__mdss_fb_sync_buf_done_callback;
-
-		/* Initialize CWB notifier callback */
-		mdp5_data = mfd_to_mdp5_data(mfd);
-		if (test_bit(MDSS_CAPS_CWB_SUPPORTED,
-					mdp5_data->mdata->mdss_caps_map))
-			mdp5_data->cwb.cwb_sync_pt_data.notifier.notifier_call =
-				__mdss_fb_sync_buf_done_callback;
-	}
 
 	mdss_fb_set_mdp_sync_pt_threshold(mfd, mfd->panel.type);
 
@@ -2665,6 +2665,9 @@ static struct fb_ops mdss_fb_ops = {
 	.fb_compat_ioctl = mdss_fb_compat_ioctl,
 #endif
 	.fb_mmap = mdss_fb_mmap,
+	.fb_fillrect = cfb_fillrect,
+	.fb_copyarea = cfb_copyarea,
+	.fb_imageblit = cfb_imageblit,
 };
 
 /*

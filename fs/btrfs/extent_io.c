@@ -13,6 +13,7 @@
 #include <linux/pagevec.h>
 #include <linux/prefetch.h>
 #include <linux/cleancache.h>
+#include <linux/uaccess.h>
 #include "extent_io.h"
 #include "extent_map.h"
 #include "ctree.h"

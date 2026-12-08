@@ -23,6 +23,7 @@
 #include <linux/rbtree.h>
 #include <linux/sched/task.h>
 #include <linux/slab.h>
+#include <linux/syscalls.h>
 #include <linux/uaccess.h>
 
 #include "ion_private.h"
@@ -139,8 +140,68 @@ out:
 	return ret;
 }
 
+/* Legacy ION ABI: pre-5.4 userspace passes a 32-byte allocation struct
+ * with the (now unused) align field. Vendor gralloc blobs still use it.
+ */
+struct ion_allocation_data_legacy {
+	__u64 len;
+	__u64 align;
+	__u32 heap_id_mask;
+	__u32 flags;
+	__u32 fd;
+	__u32 unused;
+};
+
+#define ION_IOC_ALLOC_LEGACY _IOWR(ION_IOC_MAGIC, 0, \
+				   struct ion_allocation_data_legacy)
+
+/* Legacy handle-based ION ioctls used by pre-5.4 vendor gralloc.  The new
+ * ION returns a dma-buf fd from ALLOC, so emulate the old MAP/FREE/IMPORT
+ * calls with dup()/close() on that fd.  CUSTOM is a cache-maintenance
+ * no-op: the MSM system heap is allocated uncached here.
+ */
+struct ion_fd_data_legacy {
+	__s32 handle;
+	__s32 fd;
+};
+
+struct ion_handle_data_legacy {
+	__s32 handle;
+};
+
+struct ion_custom_data_legacy {
+	__u32 cmd;
+	__u32 pad;
+	__u64 arg;
+};
+
+struct ion_custom_data_legacy32 {
+	__u32 cmd;
+	__u32 arg;
+};
+
+#define ION_IOC_FREE_LEGACY _IOWR(ION_IOC_MAGIC, 1, \
+				  struct ion_handle_data_legacy)
+#define ION_IOC_MAP_LEGACY _IOWR(ION_IOC_MAGIC, 2, \
+				 struct ion_fd_data_legacy)
+#define ION_IOC_IMPORT_LEGACY _IOWR(ION_IOC_MAGIC, 5, \
+				    struct ion_fd_data_legacy)
+#define ION_IOC_SHARE_LEGACY _IOWR(ION_IOC_MAGIC, 4, \
+				   struct ion_fd_data_legacy)
+#define ION_IOC_SYNC_LEGACY _IOW(ION_IOC_MAGIC, 7, \
+				 struct ion_fd_data_legacy)
+#define ION_IOC_CUSTOM_LEGACY _IOWR(ION_IOC_MAGIC, 6, \
+				    struct ion_custom_data_legacy)
+#define ION_IOC_CUSTOM_LEGACY32 _IOWR(ION_IOC_MAGIC, 6, \
+				      struct ion_custom_data_legacy32)
+
 union ion_ioctl_arg {
 	struct ion_allocation_data allocation;
+	struct ion_allocation_data_legacy allocation_legacy;
+	struct ion_fd_data_legacy fd_legacy;
+	struct ion_handle_data_legacy handle_legacy;
+	struct ion_custom_data_legacy custom_legacy;
+	struct ion_custom_data_legacy32 custom_legacy32;
 	struct ion_heap_query query;
 	u32 ion_abi_version;
 };
@@ -187,6 +248,59 @@ static long ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		memset(&data, 0, sizeof(data));
 
 	switch (cmd) {
+	case ION_IOC_FREE_LEGACY:
+		ret = ksys_close(data.handle_legacy.handle);
+		if (ret)
+			return ret;
+		break;
+	case ION_IOC_MAP_LEGACY:
+	{
+		int fd = ksys_dup(data.fd_legacy.handle);
+
+		if (fd < 0)
+			return fd;
+		data.fd_legacy.fd = fd;
+		break;
+	}
+	case ION_IOC_IMPORT_LEGACY:
+	{
+		int fd = ksys_dup(data.fd_legacy.fd);
+
+		if (fd < 0)
+			return fd;
+		data.fd_legacy.handle = fd;
+		break;
+	}
+	case ION_IOC_SHARE_LEGACY:
+	{
+		int fd = ksys_dup(data.fd_legacy.handle);
+
+		if (fd < 0)
+			return fd;
+		data.fd_legacy.fd = fd;
+		break;
+	}
+	case ION_IOC_SYNC_LEGACY:
+		/* dma-buf owns cache coherency for this heap */
+		break;
+	case ION_IOC_CUSTOM_LEGACY:
+	case ION_IOC_CUSTOM_LEGACY32:
+		/* dma-buf owns cache coherency for this heap */
+		break;
+	case ION_IOC_ALLOC_LEGACY:
+	{
+		int fd;
+
+		fd = ion_alloc_fd(data.allocation_legacy.len,
+				  data.allocation_legacy.heap_id_mask,
+				  data.allocation_legacy.flags);
+		if (fd < 0)
+			return fd;
+
+		data.allocation_legacy.fd = fd;
+
+		break;
+	}
 	case ION_IOC_ALLOC:
 	{
 		int fd;

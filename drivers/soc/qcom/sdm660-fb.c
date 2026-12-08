@@ -9,6 +9,7 @@
 
 #include <linux/console.h>
 #include <linux/font.h>
+#include <linux/init.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/kmsg_dump.h>
@@ -510,6 +511,16 @@ static int __init sdm660_fb_console_init(void)
 
 	if (!fb)
 		return -ENODEV;
+
+	/*
+	 * Keep the slow pixel console only when it was explicitly requested.
+	 * With fbcon (console=tty0) this driver must stay silent, otherwise
+	 * every line would still be scrolled through the uncached framebuffer.
+	 */
+	if (!strstr(boot_command_line, "console=sdm660fb")) {
+		kmsg_dump_register(&sdm660_kmsg_dumper);
+		return 0;
+	}
 
 	memset_io(fb, 0, SDM660_FB_WIDTH * SDM660_FB_HEIGHT * 4);
 	sdm660_fb_text_center(1992, "Mi660-5.4", 3, 0x000000);

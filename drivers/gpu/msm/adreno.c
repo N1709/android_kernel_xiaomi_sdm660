@@ -123,10 +123,24 @@ int adreno_zap_shader_load(struct adreno_device *adreno_dev,
 
 	ptr = subsystem_get(name);
 
-	if (!IS_ERR(ptr))
+	if (!IS_ERR_OR_NULL(ptr)) {
+		adreno_dev->zap_handle = ptr;
 		adreno_dev->zap_loaded = true;
+		pr_info("K64 zap: load name=%s handle=%px\n", name, ptr);
+	}
 
-	return PTR_ERR_OR_ZERO(ptr);
+	return IS_ERR(ptr) ? PTR_ERR(ptr) : (ptr ? 0 : -ENODEV);
+}
+
+void adreno_zap_shader_unload(struct adreno_device *adreno_dev)
+{
+	if (!adreno_dev->zap_loaded)
+		return;
+
+	pr_info("K64 zap: unload handle=%px\n", adreno_dev->zap_handle);
+	subsystem_put(adreno_dev->zap_handle);
+	adreno_dev->zap_handle = NULL;
+	adreno_dev->zap_loaded = false;
 }
 
 void adreno_reglist_write(struct adreno_device *adreno_dev,
@@ -1984,6 +1998,9 @@ static int adreno_last_close(struct kgsl_device *device)
 {
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
 	const struct adreno_power_ops *ops = ADRENO_POWER_OPS(adreno_dev);
+	int ret;
+
+	pr_info("K57 close: entry\n");
 
 	/*
 	 * Wait up to 1 second for the active count to go low
@@ -1998,7 +2015,10 @@ static int adreno_last_close(struct kgsl_device *device)
 				"Still waiting for the active count\n");
 	}
 
-	return ops->last_close(adreno_dev);
+	pr_info("K57 close: ops begin\n");
+	ret = ops->last_close(adreno_dev);
+	pr_info("K57 close: ops ret=%d\n", ret);
+	return ret;
 }
 
 static int adreno_pwrctrl_active_count_get(struct adreno_device *adreno_dev)
@@ -2177,6 +2197,7 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	WARN_ON(test_bit(ADRENO_DEVICE_STARTED, &adreno_dev->priv));
 
 	regulator_left_on = regulators_left_on(device);
+	pr_info("K57 start: left_on=%d state=%u\n", regulator_left_on, state);
 
 	/* Clear any GPU faults that might have been left over */
 	adreno_clear_gpu_fault(adreno_dev);
@@ -2260,8 +2281,11 @@ static int _adreno_start(struct adreno_device *adreno_dev)
 	return 0;
 
 error_pwr_off:
+	pr_info("K61 start: error_pwr_off status=%d\n", status);
+	sdm660_fb_hex(0xA058001F);
 	/* set the state back to original state */
 	kgsl_pwrctrl_change_state(device, state);
+	pr_info("K61 start: pwr restore done\n");
 
 	return status;
 }
@@ -3782,11 +3806,21 @@ static void adreno_regulator_disable_poll(struct kgsl_device *device)
 	if (gpudev->regulator_disable_poll)
 		return gpudev->regulator_disable_poll(device);
 
-	if (!kgsl_regulator_disable_wait(pwr->gx_gdsc, 200))
+	pr_info("K57 reg: gx disable begin\n");
+	if (!kgsl_regulator_disable_wait(pwr->gx_gdsc, 200)) {
 		dev_err(device->dev, "Regulator vdd is stuck on\n");
+		pr_info("K57 reg: gx stuck enabled=%d\n",
+			regulator_is_enabled(pwr->gx_gdsc));
+	}
+	pr_info("K57 reg: gx disable done\n");
 
-	if (!kgsl_regulator_disable_wait(pwr->cx_gdsc, 200))
+	pr_info("K57 reg: cx disable begin\n");
+	if (!kgsl_regulator_disable_wait(pwr->cx_gdsc, 200)) {
 		dev_err(device->dev, "Regulator vddcx is stuck on\n");
+		pr_info("K57 reg: cx stuck enabled=%d\n",
+			regulator_is_enabled(pwr->cx_gdsc));
+	}
+	pr_info("K57 reg: cx disable done\n");
 }
 
 static void adreno_gpu_model(struct kgsl_device *device, char *str,
@@ -4038,6 +4072,8 @@ static void adreno_add_gmu_components(struct device *dev,
 static int adreno_probe(struct platform_device *pdev)
 {
 	struct component_match *match = NULL;
+
+	pr_info("K80 BOOT marker=80\n");
 
 	adreno_add_gmu_components(&pdev->dev, &match);
 

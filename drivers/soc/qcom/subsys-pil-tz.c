@@ -1359,8 +1359,9 @@ static int pil_tz_generic_probe(struct platform_device *pdev)
 	 */
 	if (!is_inited)
 		return -EPROBE_DEFER;
+	/* whyred has no scm-pas/interconnect node; bus scaling is optional */
 	if (IS_ERR(scm_perf_client))
-		return PTR_ERR(scm_perf_client);
+		scm_perf_client = NULL;
 
 	d = devm_kzalloc(&pdev->dev, sizeof(*d), GFP_KERNEL);
 	if (!d)
@@ -1653,6 +1654,13 @@ static struct platform_driver pil_tz_driver = {
 
 static int __init pil_tz_init(void)
 {
+	/*
+	 * whyred: the 94 DTB has no qcom,pil-tz-scm-pas node, so is_inited
+	 * would never become 1 and every generic PIL device (including the
+	 * GPU zap loader) would defer forever. Bus scaling is optional here.
+	 */
+	scm_perf_client = NULL;
+	is_inited = 1;
 	return platform_driver_register(&pil_tz_driver);
 }
 module_init(pil_tz_init);

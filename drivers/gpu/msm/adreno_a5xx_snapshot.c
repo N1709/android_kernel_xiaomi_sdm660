@@ -686,7 +686,7 @@ static size_t a5xx_snapshot_registers(struct kgsl_device *device, u8 *buf,
 {
 	struct kgsl_snapshot_regs *header = (struct kgsl_snapshot_regs *)buf;
 	unsigned int *data = (unsigned int *)(buf + sizeof(*header));
-	unsigned int *src = (unsigned int *) registers->hostptr;
+	unsigned int *src;
 	struct registers *regs = (struct registers *)priv;
 	unsigned int j, k;
 	unsigned int count = 0;
@@ -694,6 +694,11 @@ static size_t a5xx_snapshot_registers(struct kgsl_device *device, u8 *buf,
 	if (!crash_dump_valid)
 		return a5xx_legacy_snapshot_registers(device, buf, remain,
 				regs->regs, regs->size);
+
+	if (IS_ERR_OR_NULL(registers) || !registers->hostptr)
+		return 0;
+
+	src = (unsigned int *) registers->hostptr;
 
 	if (remain < sizeof(*header)) {
 		SNAPSHOT_ERR_NOMEM(device, "REGISTERS");
@@ -821,6 +826,10 @@ static size_t a5xx_snapshot_dump_hlsq_sp_tp_regs(struct kgsl_device *device,
 	unsigned int *data = (unsigned int *)(buf + sizeof(*header));
 	int count = 0, i;
 
+	/* registers is NULL when the GPU snapshot memdesc is unavailable */
+	if (IS_ERR_OR_NULL(registers) || !registers->hostptr)
+		return 0;
+
 	/* Figure out how many registers we are going to dump */
 	for (i = 0; i < ARRAY_SIZE(a5xx_hlsq_sp_tp_registers); i++)
 		count += a5xx_hlsq_sp_tp_registers[i].size;
@@ -941,9 +950,10 @@ void a5xx_snapshot(struct adreno_device *adreno_dev,
 	}
 
 
-	/* Dump SP TP HLSQ registers */
-	kgsl_snapshot_add_section(device, KGSL_SNAPSHOT_SECTION_REGS, snapshot,
-		a5xx_snapshot_dump_hlsq_sp_tp_regs, NULL);
+	/* Dump SP TP HLSQ registers only if the crash dumper produced data */
+	if (crash_dump_valid && !IS_ERR_OR_NULL(registers))
+		kgsl_snapshot_add_section(device, KGSL_SNAPSHOT_SECTION_REGS,
+			snapshot, a5xx_snapshot_dump_hlsq_sp_tp_regs, NULL);
 
 	/* CP_PFP indexed registers */
 	kgsl_snapshot_indexed_registers(device, snapshot,
@@ -1133,20 +1143,24 @@ void a5xx_crashdump_init(struct adreno_device *adreno_dev)
 	/* Now allocate the script and data buffers */
 
 	/* The script buffers needs 2 extra qwords on the end */
-	if (!IS_ERR_OR_NULL(capturescript))
+	if (IS_ERR_OR_NULL(capturescript))
 		capturescript = kgsl_allocate_global(device,
 			script_size + 16, 0, KGSL_MEMFLAGS_GPUREADONLY,
 			KGSL_MEMDESC_PRIVILEGED, "capturescript");
 
-	if (IS_ERR(capturescript))
+	if (IS_ERR(capturescript)) {
+		capturescript = NULL;
 		return;
+	}
 
-	if (!IS_ERR_OR_NULL(registers))
+	if (IS_ERR_OR_NULL(registers))
 		registers = kgsl_allocate_global(device, data_size, 0, 0,
 			KGSL_MEMDESC_PRIVILEGED, "capturescript_regs");
 
-	if (IS_ERR(registers))
+	if (IS_ERR(registers)) {
+		registers = NULL;
 		return;
+	}
 
 	/* Build the crash script */
 

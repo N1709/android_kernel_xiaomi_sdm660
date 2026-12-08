@@ -1207,6 +1207,8 @@ static void kgsl_pwrctrl_clk(struct kgsl_device *device, int state,
 		return;
 
 	if (state == KGSL_PWRFLAGS_OFF) {
+		pr_info("K57 clk: off begin state=%d req=%d\n", state,
+			requested_state);
 		if (test_and_clear_bit(KGSL_PWRFLAGS_CLK_ON,
 			&pwr->power_flags)) {
 			trace_kgsl_clk(device, state,
@@ -1233,7 +1235,9 @@ static void kgsl_pwrctrl_clk(struct kgsl_device *device, int state,
 			}
 
 			/* Turn off the IOMMU clocks */
+			pr_info("K57 clk: mmu off begin\n");
 			kgsl_mmu_disable_clk(&device->mmu);
+			pr_info("K57 clk: mmu off ok\n");
 		} else if (requested_state == KGSL_STATE_SLUMBER) {
 			/* High latency clock maintenance. */
 			for (i = KGSL_MAX_CLKS - 1; i > 0; i--)
@@ -1246,6 +1250,7 @@ static void kgsl_pwrctrl_clk(struct kgsl_device *device, int state,
 			}
 		}
 	} else if (state == KGSL_PWRFLAGS_ON) {
+		pr_info("K57 clk: on begin state=%d\n", device->state);
 		if (!test_and_set_bit(KGSL_PWRFLAGS_CLK_ON,
 			&pwr->power_flags)) {
 			trace_kgsl_clk(device, state,
@@ -1254,16 +1259,22 @@ static void kgsl_pwrctrl_clk(struct kgsl_device *device, int state,
 			if ((device->state != KGSL_STATE_NAP) &&
 				(device->state != KGSL_STATE_MINBW)) {
 				if (pwr->pwrlevels[0].gpu_freq > 0) {
+					pr_info("K57 clk: setrate begin\n");
 					device->ftbl->gpu_clock_set(device,
 							pwr->active_pwrlevel);
+					pr_info("K57 clk: setrate ok\n");
 					_isense_clk_set_rate(pwr,
 						pwr->active_pwrlevel);
 				}
 			}
 
-			for (i = KGSL_MAX_CLKS - 1; i > 0; i--)
+			for (i = KGSL_MAX_CLKS - 1; i > 0; i--) {
+				pr_info("K57 clk: en i=%d name=%s\n", i,
+					clocks[i] ? clocks[i] : "null");
 				_gpu_clk_prepare_enable(device,
 						pwr->grp_clks[i], clocks[i]);
+				pr_info("K57 clk: en i=%d ok\n", i);
+			}
 
 			/* Enable the gpu-bimc-interface clocks */
 			if (pwr->gpu_bimc_int_clk) {
@@ -1281,7 +1292,9 @@ static void kgsl_pwrctrl_clk(struct kgsl_device *device, int state,
 			}
 
 			/* Turn on the IOMMU clocks */
+			pr_info("K57 clk: mmu begin\n");
 			kgsl_mmu_enable_clk(&device->mmu);
+			pr_info("K57 clk: mmu ok\n");
 		}
 
 	}
@@ -1333,15 +1346,22 @@ static int enable_regulators(struct kgsl_device *device)
 	if (test_and_set_bit(KGSL_PWRFLAGS_POWER_ON, &pwr->power_flags))
 		return 0;
 
+	pr_info("K57 reg: cx enable begin\n");
 	ret = enable_regulator(&device->pdev->dev, pwr->cx_gdsc, "vddcx");
+	pr_info("K57 reg: cx enable ret=%d\n", ret);
 	if (!ret) {
 		/* Set parent in retention voltage to power up vdd supply */
+		pr_info("K57 reg: parent voltage begin\n");
 		ret = kgsl_regulator_set_voltage(device->dev,
 				pwr->gx_gdsc_parent,
 				pwr->gx_gdsc_parent_min_corner);
-		if (!ret)
+		pr_info("K57 reg: parent voltage ret=%d\n", ret);
+		if (!ret) {
+			pr_info("K57 reg: gx enable begin\n");
 			ret = enable_regulator(&device->pdev->dev,
 					pwr->gx_gdsc, "vdd");
+			pr_info("K57 reg: gx enable ret=%d\n", ret);
+		}
 	}
 
 	if (ret) {
@@ -1790,13 +1810,19 @@ void kgsl_pwrctrl_clear_l3_vote(struct kgsl_device *device)
 
 static void kgsl_pwrctrl_disable(struct kgsl_device *device)
 {
+	pr_info("K57 dis: entry\n");
 	kgsl_pwrctrl_clear_l3_vote(device);
+	pr_info("K57 dis: l3 done\n");
 
 	/* Order pwrrail/clk sequence based upon platform */
 	device->ftbl->regulator_disable(device);
+	pr_info("K57 dis: gpu regulator done\n");
 	kgsl_pwrctrl_axi(device, KGSL_PWRFLAGS_OFF);
+	pr_info("K57 dis: axi done\n");
 	kgsl_pwrctrl_clk(device, KGSL_PWRFLAGS_OFF, KGSL_STATE_SLUMBER);
+	pr_info("K57 dis: clk done\n");
 	kgsl_pwrctrl_pwrrail(device, KGSL_PWRFLAGS_OFF);
+	pr_info("K57 dis: rail done\n");
 }
 
 static void

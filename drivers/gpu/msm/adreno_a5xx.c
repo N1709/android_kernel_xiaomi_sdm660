@@ -10,6 +10,8 @@
 #include <linux/of_device.h>
 #include <linux/qcom_scm.h>
 #include <linux/slab.h>
+#include <linux/module.h>
+#include <linux/sdm660_fb.h>
 
 #include "adreno.h"
 #include "adreno_a5xx.h"
@@ -19,6 +21,9 @@
 #include "kgsl_trace.h"
 
 static int critical_packet_constructed;
+static int kgsl_skip_zap;
+module_param_named(skip_zap, kgsl_skip_zap, int, 0644);
+MODULE_PARM_DESC(skip_zap, "Skip zap shader load for diagnostics");
 static unsigned int crit_pkts_dwords;
 
 static void a5xx_irq_storm_worker(struct work_struct *work);
@@ -220,7 +225,7 @@ static int a5xx_init(struct adreno_device *adreno_dev)
 	 * crash_dump_valid stays false and the snapshot path falls back to
 	 * the legacy register dump.
 	 */
-	/* a5xx_crashdump_init(adreno_dev); */
+	a5xx_crashdump_init(adreno_dev);
 
 	return a5xx_get_cp_init_cmds(adreno_dev);
 }
@@ -1718,8 +1723,15 @@ static int a5xx_microcode_load(struct adreno_device *adreno_dev)
 	struct adreno_firmware *pfp_fw = ADRENO_FW(adreno_dev, ADRENO_FW_PFP);
 	const struct adreno_a5xx_core *a5xx_core = to_a5xx_core(adreno_dev);
 	uint64_t gpuaddr;
+	int ret;
+
+	pr_info("K61 mc: entry\n");
+	sdm660_fb_hex(0xA0580010);
 
 	gpuaddr = pm4_fw->memdesc->gpuaddr;
+	pr_info("K61 mc: pm4=%llx pfp=%llx\n",
+		(unsigned long long)gpuaddr,
+		(unsigned long long)pfp_fw->memdesc->gpuaddr);
 	kgsl_regwrite(device, A5XX_CP_PM4_INSTR_BASE_LO,
 				lower_32_bits(gpuaddr));
 	kgsl_regwrite(device, A5XX_CP_PM4_INSTR_BASE_HI,
@@ -1730,19 +1742,55 @@ static int a5xx_microcode_load(struct adreno_device *adreno_dev)
 				lower_32_bits(gpuaddr));
 	kgsl_regwrite(device, A5XX_CP_PFP_INSTR_BASE_HI,
 				upper_32_bits(gpuaddr));
+	pr_info("K61 mc: bases written\n");
+	sdm660_fb_hex(0xA0580011);
 
 	/*
-	 * Do not invoke to load zap shader if MMU does
-	 * not support secure mode.
+	 * whyred: the MMU is not configured for secure mode, but this is a
+	 * secure-boot device and the GPU still comes up secured. Load the
+	 * zap shader anyway so the GPU can be unsecured properly.
 	 */
-	if (!device->mmu.secured)
+	if (!device->mmu.secured) {
+		pr_info("K63 mc: mmu not secured zap=%s\n",
+			a5xx_core->zap_name ? a5xx_core->zap_name : "none");
+		if (!a5xx_core->zap_name)
+			return 0;
+	}
+
+	if (kgsl_skip_zap) {
+		pr_info("K61 mc: zap skipped\n");
+		sdm660_fb_hex(0xA0580012);
 		return 0;
+	}
+
+	pr_info("K64 mc: zap_loaded=%d retention=%d\n",
+		adreno_dev->zap_loaded,
+		!!ADRENO_FEATURE(adreno_dev, ADRENO_CPZ_RETENTION));
 
 	if (adreno_dev->zap_loaded && !(ADRENO_FEATURE(adreno_dev,
-		ADRENO_CPZ_RETENTION)))
-		return a5xx_zap_shader_resume(device);
+		ADRENO_CPZ_RETENTION))) {
+		pr_info("K61 mc: zap resume\n");
+		ret = a5xx_zap_shader_resume(device);
+		if (!ret) {
+			pr_info("K64 mc: zap resume ok\n");
+			return 0;
+		}
+		pr_info("K64 mc: zap resume failed %d, reloading\n", ret);
+		adreno_zap_shader_unload(adreno_dev);
+	}
 
-	return adreno_zap_shader_load(adreno_dev, a5xx_core->zap_name);
+	pr_info("K61 mc: zap begin name=%s\n", a5xx_core->zap_name);
+	ret = adreno_zap_shader_load(adreno_dev, a5xx_core->zap_name);
+	pr_info("K61 mc: zap ret=%d\n", ret);
+	if (ret) {
+		if (ADRENO_FEATURE(adreno_dev, ADRENO_CONTENT_PROTECTION)) {
+			pr_err("K64 mc: zap required, abort start ret=%d\n", ret);
+			return ret;
+		}
+		pr_info("K61 mc: zap unavailable, continue non-secure\n");
+		return 0;
+	}
+	return 0;
 }
 
 static int _me_init_ucode_workarounds(struct adreno_device *adreno_dev)
@@ -1883,8 +1931,12 @@ static int a5xx_send_me_init(struct adreno_device *adreno_dev,
 		return -ENOSPC;
 
 	memcpy(cmds, adreno_dev->cp_init_cmds, 9 << 2);
+	pr_info("K61 me: alloc ok\n");
+	sdm660_fb_hex(0xA058001D);
 
 	ret = adreno_ringbuffer_submit_spin(rb, NULL, 2000);
+	pr_info("K61 me: submit ret=%d\n", ret);
+	sdm660_fb_hex(0xA058001E);
 	if (ret)
 		a5xx_spin_idle_debug(adreno_dev,
 				"CP initialization failed to idle\n");
@@ -1904,6 +1956,9 @@ static int a5xx_rb_start(struct adreno_device *adreno_dev)
 	unsigned int *cmds;
 	int ret, i;
 
+	pr_info("K61 rb: entry\n");
+	sdm660_fb_hex(0xA0580013);
+
 	/* Clear all the ringbuffers */
 	FOR_EACH_RINGBUFFER(adreno_dev, rb, i) {
 		memset(rb->buffer_desc->hostptr, 0xaa, KGSL_RB_SIZE);
@@ -1914,6 +1969,8 @@ static int a5xx_rb_start(struct adreno_device *adreno_dev)
 		rb->_wptr = 0;
 		rb->wptr_preempt_end = ~0;
 	}
+	pr_info("K61 rb: clear ok\n");
+	sdm660_fb_hex(0xA0580014);
 
 	/* Set up the current ringbuffer */
 	rb = ADRENO_CURRENT_RINGBUFFER(adreno_dev);
@@ -1936,22 +1993,33 @@ static int a5xx_rb_start(struct adreno_device *adreno_dev)
 		lower_32_bits(rb->buffer_desc->gpuaddr));
 	kgsl_regwrite(device, A5XX_CP_RB_BASE_HI,
 		upper_32_bits(rb->buffer_desc->gpuaddr));
+	pr_info("K61 rb: regs ok\n");
+	sdm660_fb_hex(0xA0580015);
 
 	ret = a5xx_microcode_load(adreno_dev);
+	pr_info("K61 rb: mc ret=%d\n", ret);
+	sdm660_fb_hex(0xA0580016);
 	if (ret)
 		return ret;
 
 	/* clear ME_HALT to start micro engine */
 
 	kgsl_regwrite(device, A5XX_CP_ME_CNTL, 0);
+	pr_info("K61 rb: me on\n");
+	sdm660_fb_hex(0xA0580017);
 
 	ret = a5xx_send_me_init(adreno_dev, rb);
+	pr_info("K61 rb: me init ret=%d\n", ret);
+	sdm660_fb_hex(0xA0580018);
 	if (ret)
 		return ret;
 
+	pr_info("K61 rb: crit begin\n");
+	sdm660_fb_hex(0xA0580019);
 	/* Run the critical packets if we need to */
 	if (ADRENO_QUIRK(adreno_dev, ADRENO_QUIRK_CRITICAL_PACKETS)) {
 		ret = a5xx_critical_packet_submit(adreno_dev, rb);
+		pr_info("K61 rb: crit ret=%d\n", ret);
 		if (ret)
 			return ret;
 	}
@@ -1960,9 +2028,24 @@ static int a5xx_rb_start(struct adreno_device *adreno_dev)
 	 * Try to execute the zap shader if it exists, otherwise just try
 	 * directly writing to the control register
 	 */
-	if (!adreno_dev->zap_loaded)
-		kgsl_regwrite(device, A5XX_RBBM_SECVID_TRUST_CNTL, 0);
-	else {
+	pr_info("K62 rb: sec branch zap=%d cp=%d\n",
+		adreno_dev->zap_loaded,
+		ADRENO_FEATURE(adreno_dev, ADRENO_CONTENT_PROTECTION));
+	sdm660_fb_hex(0xA058001A);
+	if (!adreno_dev->zap_loaded) {
+		/*
+		 * Content-protected GPUs (a512/a509) come up secured and the
+		 * zap shader is the only valid way to unsecure them. Writing
+		 * SECVID_TRUST_CNTL directly hangs the GPU bus on whyred.
+		 */
+		if (ADRENO_FEATURE(adreno_dev, ADRENO_CONTENT_PROTECTION)) {
+			pr_info("K62 rb: trust write skipped (cp)\n");
+		} else {
+			pr_info("K62 rb: trust write begin\n");
+			kgsl_regwrite(device, A5XX_RBBM_SECVID_TRUST_CNTL, 0);
+			pr_info("K62 rb: trust write done\n");
+		}
+	} else {
 		cmds = adreno_ringbuffer_allocspace(rb, 2);
 		if (IS_ERR(cmds))
 			return  PTR_ERR(cmds);
@@ -1978,11 +2061,16 @@ static int a5xx_rb_start(struct adreno_device *adreno_dev)
 		}
 	}
 
+	pr_info("K61 rb: gpmu begin\n");
+	sdm660_fb_hex(0xA058001B);
 	ret = a5xx_gpmu_init(adreno_dev);
+	pr_info("K61 rb: gpmu ret=%d\n", ret);
 	if (ret)
 		return ret;
 
 	a5xx_post_start(adreno_dev);
+	pr_info("K61 rb: post ok\n");
+	sdm660_fb_hex(0xA058001C);
 
 	return 0;
 }

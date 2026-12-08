@@ -571,6 +571,7 @@ struct adreno_device {
 	void *gpuhtw_llc_slice;
 	bool gpuhtw_llc_slice_enable;
 	unsigned int zap_loaded;
+	void *zap_handle;
 	/**
 	 * @critpkts: Memory descriptor for 5xx critical packets if applicable
 	 */
@@ -1796,6 +1797,7 @@ int adreno_get_firmware(struct adreno_device *adreno_dev,
  */
 int adreno_zap_shader_load(struct adreno_device *adreno_dev,
 		const char *name);
+void adreno_zap_shader_unload(struct adreno_device *adreno_dev);
 
 /**
  * adreno_irq_callbacks - Helper function to handle IRQ callbacks

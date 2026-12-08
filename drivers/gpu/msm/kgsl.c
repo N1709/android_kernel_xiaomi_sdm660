@@ -16,6 +16,7 @@
 #include <linux/ion.h>
 #include <linux/mman.h>
 #include <linux/mm_types.h>
+#include <linux/module.h>
 #include <linux/msm_kgsl.h>
 #include <linux/of.h>
 #include <linux/of_fdt.h>
@@ -1259,6 +1260,10 @@ static int kgsl_attach_gpu_pds(struct kgsl_device *device)
 	return 0;
 }
 
+static int kgsl_open_gate = 1;
+module_param(kgsl_open_gate, int, 0644);
+MODULE_PARM_DESC(kgsl_open_gate, "Gate KGSL opens for diagnostics (0=closed)");
+
 static int kgsl_open_device(struct kgsl_device *device)
 {
 	int result = 0;
@@ -1289,6 +1294,11 @@ static int kgsl_open(struct inode *inodep, struct file *filep)
 		return -ENODEV;
 	}
 
+	if (!kgsl_open_gate) {
+		pr_info("K57 open: gate closed\n");
+		return -EAGAIN;
+	}
+
 	pr_info("K57 open: minor=%u pm_get begin\n", minor);
 	result = pm_runtime_get_sync(&device->pdev->dev);
 	if (result < 0) {
@@ -1308,6 +1318,7 @@ static int kgsl_open(struct inode *inodep, struct file *filep)
 		return result;
 	}
 	pr_info("K58 open: pd attach done\n");
+
 
 	dev_priv = device->ftbl->device_private_create();
 	if (dev_priv == NULL) {

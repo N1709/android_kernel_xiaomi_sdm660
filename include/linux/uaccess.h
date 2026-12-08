@@ -314,6 +314,17 @@ long copy_from_user_nofault(void *dst, const void __user *src, size_t size);
 long notrace copy_to_user_nofault(void __user *dst, const void *src,
 		size_t size);
 
+/*
+ * probe_user_write(): probe a user-space destination without faulting.
+ * This tree provides the same primitive as copy_to_user_nofault(); btrfs
+ * (backported from a newer kernel) calls it by this name.
+ */
+static inline long probe_user_write(void __user *dst, const void *src,
+				    size_t size)
+{
+	return copy_to_user_nofault(dst, src, size);
+}
+
 long strncpy_from_kernel_nofault(char *dst, const void *unsafe_addr,
 		long count);
 

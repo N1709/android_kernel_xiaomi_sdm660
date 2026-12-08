@@ -2251,8 +2251,14 @@ static int dispatcher_do_fault(struct adreno_device *adreno_dev)
 
 	mutex_unlock(&device->mutex);
 
-	/* If adreno_reset() fails then what hope do we have for the future? */
-	BUG_ON(ret);
+	/*
+	 * If adreno_reset() fails then the GPU is in an unrecoverable
+	 * state.  Do not BUG the kernel: keep the system alive so that
+	 * userspace (and adb) can still be used to debug the failure.
+	 */
+	if (ret)
+		dev_err(device->dev,
+			"GPU reset failed: %d; GPU left halted\n", ret);
 
 	/* if any other fault got in until reset then ignore */
 	atomic_set(&dispatcher->fault, 0);

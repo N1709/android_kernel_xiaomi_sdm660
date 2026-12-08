@@ -6177,6 +6177,10 @@ void mdss_mdp_ctl_notifier_register(struct mdss_mdp_ctl *ctl,
 {
 	struct mdss_mdp_ctl *sctl;
 
+	/* Never let a half-initialised notifier reach the dispatch path. */
+	if (WARN_ON(!ctl || !notifier || !notifier->notifier_call))
+		return;
+
 	blocking_notifier_chain_register(&ctl->notifier_head, notifier);
 
 	sctl = mdss_mdp_get_split_ctl(ctl);
